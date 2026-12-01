@@ -560,7 +560,7 @@ func spawn_online_effect(data: Dictionary) -> void:
 		"marque":
 			_spawn_clash_mark(data.p, false, data.c)
 		"explosion":
-			_spawn_explosion(data.p, data.c)
+			_spawn_explosion(data.p, data.c, data.get("s", 1.0))
 		"ville":
 			if _city != null:
 				_city.apply_changes(data)
@@ -1095,19 +1095,25 @@ func _spawn_clash_mark(where: Vector2, heavy_countered: bool, color := Color.TRA
 		Online.send_effect({"k": "marque", "p": where, "c": color})
 
 
-func _spawn_explosion(where: Vector2, color: Color) -> void:
+func _spawn_explosion(where: Vector2, color: Color, size := 1.0) -> void:
 	var boom := MicroExplosion.new()
 	boom.color = color
 	boom.position = where
+	boom.scale = Vector2.ONE * size
 	add_child(boom)
 	if online and Online.is_host:
-		Online.send_effect({"k": "explosion", "p": where, "c": color})
+		Online.send_effect({"k": "explosion", "p": where, "c": color, "s": size})
 
 
 ## On repère d'abord tous les coups de la frame, puis on les applique : si deux joueurs se
 ## touchent exactement en même temps, c'est un choc, les deux attaques s'annulent et personne ne perd de vie.
 ## Un coup qui touche sonne d'abord ; c'est le coup suivant, pendant qu'on est sonné, qui retire une vie.
 func _resolve_hits() -> void:
+	# Marteau : l'arc est allé au bout sans rien toucher, il explose là où il tombe.
+	for fighter in fighters:
+		var blast: Variant = fighter.take_hammer_blast()
+		if blast != null:
+			_hammer_blast(fighter, blast)
 	# Qui chaque attaque touche-t-elle ?
 	var reached := {}
 	for attacker in fighters:
@@ -1182,9 +1188,22 @@ func _resolve_hits() -> void:
 		attacker.mark_attack_hit()
 		if attacker.is_riposte_attack():
 			_spawn_clash_mark(victim.global_position, false, DODGE_COLOR)
+		if attacker.is_hammer_swing():
+			_hammer_blast(attacker, attacker.attack_center())  # la tête du marteau touche : elle explose
+			continue
 		victim.take_hit(hit.dir, hit.knockback)
 		if victim.is_stunned() and _alive_count() == 2:
 			_stun_focus = [attacker, victim]
+
+
+## Marteau : la lourde explose à la tête du marteau ; plus elle était chargée, plus l'explosion est
+## grosse. Celui qui frappe est épargné. Comme les autres explosions : un blocage parfait la contre,
+## un bouclier la prend (et craque).
+func _hammer_blast(fighter: Fighter, where: Vector2) -> void:
+	var radius := fighter.hammer_blast_radius()
+	_explode(where, fighter.attack_knockback(), radius, MECHA_WEAR_GRENADE, fighter.player_index, [fighter], INF,
+		fighter.weapon.color.lerp(Color(1.0, 0.55, 0.2), 0.5), radius / MicroExplosion.RADIUS)
+	_shake_left = maxf(_shake_left, lerpf(0.08, 0.2, radius / Fighter.HAMMER_BLAST_RADIUS[1]))
 
 
 ## Le coup de l'attaquant arrive pendant que la victime arme (ou donne) une attaque légère vers lui :
@@ -2483,8 +2502,8 @@ func _resolve_grenade(grenade: Projectile) -> void:
 ## qui l'a provoquée (by_player, -1 = inconnu) : son propre mecha n'est pas usé.
 ## stun_radius : plus loin que ça du centre, l'explosion pousse seulement (sans sonner ni user le bouclier).
 func _explode(where: Vector2, knockback := GRENADE_KNOCKBACK, radius := GRENADE_RADIUS, mecha_wear := MECHA_WEAR_GRENADE, by_player := -1,
-		spared: Array = [], stun_radius := INF) -> void:
-	_spawn_explosion(where, Color(1.0, 0.55, 0.2))
+		spared: Array = [], stun_radius := INF, color := Color(1.0, 0.55, 0.2), size := 1.0) -> void:
+	_spawn_explosion(where, color, size)
 	map.smash_windows_in(where, radius)
 	for mecha in mechas.duplicate():
 		if is_instance_valid(mecha) and mecha.is_ready() and _rect_distance(mecha.body_rect(), where) <= radius \

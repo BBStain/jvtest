@@ -11,7 +11,7 @@ extends Resource
 enum Heavy {
 	SWING,   ## l'arc de cercle habituel du dessus de la tête jusqu'aux pieds
 	DASH,    ## katana : un dash tranchant qui traverse l'adversaire (on esquive pendant, mais un contre l'arrête)
-	SLAM,    ## marteau : l'arc, puis une onde de choc au sol des deux côtés
+	SLAM,    ## marteau : l'arc, qui explose à la tête du marteau (plus on charge, plus c'est gros)
 	THROW,   ## lance : on la lance ; tant qu'on ne l'a pas ramassée, on se bat à mains nues
 	BURST,   ## nunchaku : une rafale de 3 coups (on avance normalement en chargeant ; la charge les allonge)
 	SHOOT,   ## arc : une flèche qui fait mal (plus on charge, plus elle va loin et vite) ; on garde l'arc

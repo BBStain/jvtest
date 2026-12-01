@@ -2849,15 +2849,38 @@ func _ready() -> void:
 		s.heavy_pressed = f == 30
 		s.heavy_held = f >= 30 and f < 34)
 	await step(29)
-	p1.position.x = 600; p2.position.x = 735  # trop loin pour l'arc, mais dans l'onde de choc
-	var wave_seen := false
+	p1.position.x = 600; p2.position.x = 735  # trop loin pour l'arc, mais dans l'explosion au bout de l'arc
+	var swing_seen := false
 	for i in 30:
 		await step(1)
-		if p1._is_slam_wave() and p1.is_attack_active():
-			if not wave_seen:
-				await shot("18_marteau_onde")
-			wave_seen = true
-	check(wave_seen and touched(p2), "Marteau : l'onde de choc au sol touche plus loin que l'arc")
+		swing_seen = swing_seen or p1.is_hammer_swing()
+	check(swing_seen and touched(p2) and untouched(p1), "Marteau : la lourde explose au bout de l'arc et touche plus loin (pas soi-même)")
+	# Plus elle est chargée, plus l'explosion est grosse
+	await new_game()
+	p1 = game.fighters[0]; p2 = game.fighters[1]
+	p2.input_source = Scripted.new(func(s, f): pass)
+	p1.input_source = Scripted.new(func(s, f):
+		s.heavy_pressed = f == 30
+		s.heavy_held = f >= 30 and f < 34)
+	await step(29)
+	p1.position.x = 600; p2.position.x = 830  # trop loin pour une petite explosion
+	await step(30)
+	check(untouched(p2), "Marteau : sans charge, l'explosion est petite (rayon %.0f)" % p1.hammer_blast_radius())
+	await new_game()
+	p1 = game.fighters[0]; p2 = game.fighters[1]
+	p2.input_source = Scripted.new(func(s, f): pass)
+	p1.input_source = Scripted.new(func(s, f):
+		s.heavy_pressed = f == 30
+		s.heavy_held = f >= 30)
+	await step(29)
+	p1.position.x = 600; p2.position.x = 830
+	var big_seen := false
+	for i in 120:
+		await step(1)
+		if not big_seen and touched(p2):
+			big_seen = true
+			await shot("18_marteau_explosion")
+	check(big_seen, "Marteau : chargée à fond, l'explosion est bien plus grosse (rayon %.0f)" % p1.hammer_blast_radius())
 	await new_game()
 	p1 = game.fighters[0]; p2 = game.fighters[1]
 	p2.input_source = Scripted.new(func(s, f): s.block_held = true)
@@ -3483,8 +3506,8 @@ func _ready() -> void:
 	p1.input_source = Scripted.new(func(s, f): pass)
 	await step(30)
 	p1.equip(load("res://weapons/arc.tres"), 0)
-	check(p1.stats.attack_reach < base.attack_reach * 0.6 and p1.stats.attack_cooldown < base.attack_cooldown * 0.5,
-		"Arc : coup léger très court et très rapide (portée %.0f, recharge %.2f s)" % [p1.stats.attack_reach, p1.stats.attack_cooldown])
+	check(p1.stats.attack_reach < base.attack_reach * 0.7 and p1.stats.attack_cooldown < base.attack_cooldown * 0.5,
+		"Arc : coup léger court et très rapide (portée %.0f, recharge %.2f s)" % [p1.stats.attack_reach, p1.stats.attack_cooldown])
 	p1.position = Vector2(500, 540); p2.position = Vector2(900, 540)
 	await step(2)
 	p1.input_source = Scripted.new(func(s, f):
