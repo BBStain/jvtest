@@ -394,17 +394,49 @@ func _ready() -> void:
 	check(p1.is_on_floor() and shuttle_moved > 50 and absf((p1.position.x - rider_x) - shuttle_moved) < 6,
 		"Plateforme mobile : J1 est transporté (plateforme %.0f px, J1 %.0f px)" % [shuttle_moved, p1.position.x - rider_x])
 
-	# 4k) Objets de déplacement : plus de course ; bottes fusées (LT gardé = on fonce vers le stick)
+	# 4k) Course : plus rapide, vide l'endurance (plus vite en bloquant), puis la jauge remonte
 	await new_game()
 	p1 = game.fighters[0]; p2 = game.fighters[1]
 	p2.input_source = Scripted.new(func(s, f): pass)
 	p1.position.x = 100
 	p1.input_source = Scripted.new(func(s, f):
-		s.stick.x = 1.0
+		s.stick.x = 1.0 if f >= 20 and f < 80 else 0.0
+		s.sprint_held = f >= 20 and f < 80)
+	await step(50)
+	check(p1.is_sprinting() and p1.velocity.x > base.run_speed * 1.3, "Course : J1 va plus vite (vx = %.0f)" % p1.velocity.x)
+	await shot("11_course")
+	var stamina_sprint := base.stamina_max - p1.stamina
+	await step(30)
+	check(p1.stamina < base.stamina_max - 20, "Course : l'endurance baisse (%.0f)" % p1.stamina)
+	var low := p1.stamina
+	await step(90)
+	check(p1.stamina > low + 10, "Course : l'endurance remonte quand on s'arrête (%.0f)" % p1.stamina)
+
+	await new_game()
+	p1 = game.fighters[0]; p2 = game.fighters[1]
+	p2.input_source = Scripted.new(func(s, f): pass)
+	p1.input_source = Scripted.new(func(s, f):
+		s.block_held = f >= 20 and f < 50
+		s.sprint_held = f >= 20 and f < 50)
+	await step(50)
+	var stamina_block := base.stamina_max - p1.stamina
+	check(stamina_block > stamina_sprint * 1.5, "Course + blocage : l'endurance baisse plus vite (%.0f contre %.0f)" % [stamina_block, stamina_sprint])
+
+	await new_game()
+	p1 = game.fighters[0]; p2 = game.fighters[1]
+	p2.input_source = Scripted.new(func(s, f): pass)
+	p1.position.x = 100
+	p1.input_source = Scripted.new(func(s, f):
+		s.stick.x = 1.0 if f < 400 else 0.0
 		s.sprint_held = true)
-	await step(40)
-	check(p1.move_item == "" and not p1.is_boosting() and absf(p1.velocity.x) <= base.run_speed + 1,
-		"Sans objet de déplacement, LT ne fait rien (vx = %.0f)" % p1.velocity.x)
+	p1.stamina = 5.0
+	await step(30)
+	check(not p1.is_sprinting() and absf(p1.velocity.x) <= base.run_speed + 1, "Endurance vide : J1 ne court plus (vx = %.0f)" % p1.velocity.x)
+
+	# 4k2) Objets de déplacement : tant qu'on en a un, il remplace la course ; bottes fusées
+	await new_game()
+	p1 = game.fighters[0]; p2 = game.fighters[1]
+	p2.input_source = Scripted.new(func(s, f): pass)
 	p1.input_source = Scripted.new(func(s, f): pass)
 	p1.position.x = 150
 	game.spawn_pickup("bottes", Vector2(150, 200))
@@ -432,6 +464,16 @@ func _ready() -> void:
 	p1.move_fuel = 0.05
 	await step(10)
 	check(p1.move_item == "" and not p1.is_boosting(), "Bottes : carburant vide, elles disparaissent")
+	p1.position = Vector2(300, 540); p1.velocity = Vector2.ZERO
+	p1.take_move_item("warp")
+	p1.input_source = Scripted.new(func(s, f):
+		s.stick.x = 1.0
+		s.sprint_held = f >= 5)
+	await step(40)
+	check(not p1.is_sprinting() and p1.move_item == "warp", "Avec un objet de déplacement, LT ne fait pas courir")
+	p1.move_item = ""
+	await step(20)
+	check(p1.is_sprinting(), "Objet épuisé : la course revient")
 	p1.input_source = Scripted.new(func(s, f): pass)
 	p1.take_move_item("bottes")
 	p1.input_source = Scripted.new(func(s, f):
@@ -491,6 +533,12 @@ func _ready() -> void:
 		await step(1)
 	check(game.pickups.filter(func(p): return p.kind in ItemPickup.MOVE_KINDS).size() == game.MAX_MOVE_PICKUPS,
 		"Objets de déplacement : ils tombent tout seuls, un seul par terre à la fois")
+	check(game.pickups.any(func(p): return p.kind == "bottes"), "Objets de déplacement : le premier, ce sont les bottes")
+	for pickup in game.pickups.duplicate():
+		game._remove_pickup(pickup)
+	game._move_item_spawn_timer = 0.0
+	await step(1)
+	check(game.pickups.any(func(p): return p.kind == "warp"), "Objets de déplacement : chacun son tour, le suivant est le warp pack")
 	Game.move_item_spawns = false
 
 	# 5) Dash = intouchable
@@ -1078,6 +1126,17 @@ func _ready() -> void:
 		"Ville : murs fins à 5 PV (%d blocs), fenêtres (%d), %d tonneaux" % [v_thin_walls.size(), v_glass.size(), v_barrels.size()])
 	await step(30)
 	check(v_barrels.all(func(b): return not b.broken), "Ville : les tonneaux tiennent sur les planchers (aucun n'a sauté au départ)")
+	# Ville : plusieurs objets de déplacement à la fois (grande map pleine d'objets), bottes et warp pack
+	Game.move_item_spawns = true
+	for i in 6:
+		game._move_item_spawn_timer = 0.0
+		await step(1)
+	Game.move_item_spawns = false
+	var v_moves: Array = game.pickups.filter(func(p): return p.kind in ItemPickup.MOVE_KINDS)
+	check(v_moves.size() >= 4 and v_moves.any(func(p): return p.kind == "warp") and v_moves.any(func(p): return p.kind == "bottes"),
+		"Ville : plusieurs objets de déplacement à la fois (%d), bottes et warp pack" % v_moves.size())
+	for pickup in v_moves:
+		game._remove_pickup(pickup)
 	await shot("ville_variete")
 	# Un tonneau touché explose (l'image d'après), et fait sauter un tonneau proche (réaction en chaîne)
 	var v_first: ExplosiveBarrel = v_barrels[0]

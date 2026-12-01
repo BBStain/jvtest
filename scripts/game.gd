@@ -199,6 +199,7 @@ var _beacon_timer := BEACON_FIRST_TIME
 var rng := RandomNumberGenerator.new()     ## où et quel objet tombe (seul l'hôte tire au sort)
 var _item_spawn_timer := ITEM_SPAWN_TIME
 var _move_item_spawn_timer := MOVE_ITEM_FIRST_SPAWN
+var _move_item_turn := 0
 static var move_item_spawns := true        ## false dans les tests : rien ne tombe tout seul (ils en posent eux-mêmes)
 var _weapon_spawn_timer := WEAPON_SPAWN_TIME
 var _bow_count := 0                     ## pour donner un numéro à chaque arc (voir _new_bow_id)
@@ -2796,11 +2797,16 @@ func _tick_pickups(delta: float) -> void:
 	if move_item_spawns:
 		_move_item_spawn_timer -= delta
 	if _move_item_spawn_timer <= 0.0:
-		_move_item_spawn_timer = MOVE_ITEM_SPAWN_TIME
+		# Grande map pleine d'objets (la Ville) : il en tombe plus souvent et plus à la fois, sinon on ne les voit pas.
+		var big := map.max_pickups > MAX_PICKUPS
+		_move_item_spawn_timer = MOVE_ITEM_SPAWN_TIME / 3.0 if big else MOVE_ITEM_SPAWN_TIME
+		var max_moves := ceili(map.max_pickups / 4.0) if big else MAX_MOVE_PICKUPS
 		var moves_down := pickups.filter(func(p: ItemPickup) -> bool: return p.kind in ItemPickup.MOVE_KINDS).size()
-		if moves_down < MAX_MOVE_PICKUPS:
+		if moves_down < max_moves:
 			var spots := map.item_spawn_points()
-			spawn_pickup(ItemPickup.MOVE_KINDS[rng.randi() % ItemPickup.MOVE_KINDS.size()], spots[rng.randi() % spots.size()])
+			# Chacun son tour (bottes, warp, bottes...) : le hasard pouvait ne jamais donner le warp pack.
+			spawn_pickup(ItemPickup.MOVE_KINDS[_move_item_turn % ItemPickup.MOVE_KINDS.size()], spots[rng.randi() % spots.size()])
+			_move_item_turn += 1
 	if map.has_mechas:
 		_tick_beacons(delta)
 	for pickup: ItemPickup in pickups.duplicate():

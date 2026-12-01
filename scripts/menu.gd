@@ -562,7 +562,7 @@ func _controls_table() -> GridContainer:
 		["Attaque visée", "Stick droit", "-", "-"],
 		["Attaque lourde (garder)", "Y", "R", "I"],
 		["Dash", "LB", "G", "J"],
-		["Objet de déplacement", "LT", "Shift gauche", "Shift droit"],
+		["Courir / objet de déplacement", "LT", "Shift gauche", "Shift droit"],
 		["Bloquer (garder)", "B", "C", "U"],
 		["Objet", "RT", "E", "O"],
 		["Lancer son arme", "RB", "A", "H"],
