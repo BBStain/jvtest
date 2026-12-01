@@ -81,9 +81,7 @@ const HEAVY_CLASH_LIFT := 320.0         ## ... et un peu soulevés
 # --- Armes (voir weapon_stats.gd) ---
 const KATANA_DASH_END_KEEP := 0.4       ## fin du dash du katana : part de la vitesse gardée
 const KATANA_DASH_REACH := 0.8          ## la lame dépasse du perso de 0,8 fois la longueur de l'arme
-const SLAM_WAVE_TIME := 0.12            ## marteau : durée de l'onde de choc après l'arc
-const SLAM_WAVE_REACH := 150.0          ## ... jusqu'où elle va de chaque côté (x1,6 à pleine charge)
-const SLAM_WAVE_RADIUS := 14.0          ## ... sa hauteur (de chaque côté du sol)
+const HAMMER_BLAST_RADIUS := [80.0, 200.0]  ## marteau : la lourde explose à la tête du marteau ; rayon sans charge / pleine charge
 const WEAPON_MAX_COUNTERS := 3         ## lourde d'une arme contrée 3 fois : arme cassée pour de bon
 const WEAPON_SHRINK := 0.2              ## chaque contre rapetisse l'arme de 20 % (100 %, 80 %, 60 %)
 const WEAPON_REPAIR_COUNTERS := 2       ## contrer 2 fois avec le coup léger de son arme la répare d'un cran
@@ -95,7 +93,7 @@ const BURST_HITS := 3                   ## nunchaku : la lourde est une rafale d
 const BURST_HIT_TIME := 0.12            ## ... un toutes les 0,12 s (chacun peut toucher)
 const BURST_CHARGE_REACH := 1.8         ## ... à pleine charge, ils vont 1,8 fois plus loin
 const ARROW_CHARGE_SPEED := 1.8         ## arc : à pleine charge, la flèche part 1,8 fois plus vite (donc plus loin)
-const ARROWS_MAX := 5                   ## arc : 5 flèches ; il faut aller les ramasser (seul celui qui tient cet arc le peut)
+const ARROWS_MAX := 20                  ## arc : 20 flèches ; il faut aller les ramasser (seul celui qui tient cet arc le peut)
 
 # --- Objets ramassés sur la map (un seul à la fois, utilisé avec RT ; voir item_pickup.gd) ---
 const PISTOL_AMMO := 5                  ## balles du pistolet (une par appui)
@@ -288,6 +286,7 @@ var _attack_dir := Vector2.RIGHT
 var _attack_has_hit := false
 var _swing_up := true                   ## nunchaku : le dernier coup allait vers le haut (le prochain ira vers le bas)
 var arrows := ARROWS_MAX                ## arc : flèches qui restent dans l'arc (elles suivent l'arc s'il change de main)
+var _hammer_blast_at: Variant = null    ## marteau : explosion à faire (game.gd la prend avec take_hammer_blast)
 var bow_id := 0                         ## arc : de quel arc il s'agit (ses flèches ne se ramassent qu'avec lui)
 var _burst_index := 0                   ## nunchaku : quel coup de la rafale est en cours
 var _attack_heavy := false              ## true = attaque lourde en cours
@@ -1330,6 +1329,8 @@ func _tick_attack(input: InputState, delta: float) -> void:
 			_swing_up = not _swing_up
 			_aim_at_target()
 	if _attack_time >= _attack_startup() + _attack_active():
+		if is_hammer_swing() and not _attack_has_hit:
+			_hammer_blast_at = attack_center()  # l'arc est au bout sans avoir rien touché : ça explose là
 		if is_katana_dashing():
 			velocity *= KATANA_DASH_END_KEEP
 		_attack_time = -1.0
@@ -1463,10 +1464,23 @@ func is_katana_dashing() -> bool:
 		and _attack_time < stats.heavy_startup + stats.heavy_active
 
 
-## Marteau : l'onde de choc au sol, juste après l'arc (seulement si on est au sol).
-func _is_slam_wave() -> bool:
-	return heavy_kind() == WeaponStats.Heavy.SLAM and is_heavy_swinging() \
-		and _attack_time >= stats.heavy_startup + stats.heavy_active
+## Marteau : la lourde est en train de frapper (l'arc). Elle explose quand la tête touche
+## quelqu'un, ou au bout de l'arc si elle n'a rien touché.
+func is_hammer_swing() -> bool:
+	return heavy_kind() == WeaponStats.Heavy.SLAM and is_heavy_swinging()
+
+
+## Marteau : l'arc est allé au bout sans rien toucher, l'explosion est à faire (game.gd la fait,
+## une seule fois). Renvoie où elle a lieu, ou null.
+func take_hammer_blast() -> Variant:
+	var where: Variant = _hammer_blast_at
+	_hammer_blast_at = null
+	return where
+
+
+## Marteau : rayon de l'explosion (plus on a chargé, plus elle est grosse).
+func hammer_blast_radius() -> float:
+	return lerpf(HAMMER_BLAST_RADIUS[0], HAMMER_BLAST_RADIUS[1], _heavy_charge) * weapon_length() * _range_mult()
 
 
 func _attack_startup() -> float:
@@ -1474,8 +1488,6 @@ func _attack_startup() -> float:
 
 
 func _attack_active() -> float:
-	if _attack_heavy and heavy_kind() == WeaponStats.Heavy.SLAM:
-		return stats.heavy_active + SLAM_WAVE_TIME
 	if _attack_heavy and heavy_kind() == WeaponStats.Heavy.BURST:
 		return BURST_HITS * BURST_HIT_TIME
 	return stats.heavy_active if _attack_heavy else stats.attack_active
@@ -1569,7 +1581,7 @@ func can_attack() -> bool:
 ## Le coup peut-il toucher en ce moment ?
 func is_attack_active() -> bool:
 	return not _heavy_charging and _attack_time >= _attack_startup() and _attack_time < _attack_startup() + _attack_active() \
-		and not _attack_has_hit and not (_is_slam_wave() and not is_on_floor())
+		and not _attack_has_hit
 
 
 ## Depuis combien de temps le coup peut toucher (pour le renvoi de balle au bon moment).
@@ -1591,8 +1603,6 @@ func is_heavy_attack() -> bool:
 ## le centre : la zone s'arrête pile au centre du perso et ne déborde pas dans son dos.
 ## Attaque lourde : seulement le bout de l'arme.
 func attack_start() -> Vector2:
-	if _is_slam_wave():
-		return _feet() - Vector2(_slam_wave_reach(), 0.0)
 	if is_katana_dashing():
 		return global_position
 	if _is_burst():
@@ -1604,8 +1614,6 @@ func attack_start() -> Vector2:
 
 ## Le bout de la zone qui touche.
 func attack_center() -> Vector2:
-	if _is_slam_wave():
-		return _feet() + Vector2(_slam_wave_reach(), 0.0)
 	if is_katana_dashing():
 		return global_position + _attack_dir * stats.heavy_arc_radius * KATANA_DASH_REACH * _range_mult()
 	if _is_burst():
@@ -1653,19 +1661,7 @@ func _light_reach() -> float:
 	return stats.attack_reach * _range_mult() * lerpf(LIGHT_DEPLOY_START, 1.0, deploy)
 
 
-func _feet() -> Vector2:
-	return global_position + Vector2(0.0, stats.body_size.y / 2.0 - SLAM_WAVE_RADIUS)
-
-
-## Marteau : la moitié de la longueur de l'onde de choc (elle grandit pendant qu'elle part).
-func _slam_wave_reach() -> float:
-	var progress := clampf((_attack_time - stats.heavy_startup - stats.heavy_active) / SLAM_WAVE_TIME, 0.0, 1.0)
-	return SLAM_WAVE_REACH * lerpf(1.0, 1.6, _heavy_charge) * _range_mult() * lerpf(0.4, 1.0, progress)
-
-
 func attack_radius() -> float:
-	if _is_slam_wave():
-		return SLAM_WAVE_RADIUS
 	if _is_burst():
 		return stats.attack_radius
 	return stats.heavy_tip_radius * lerpf(1.0, HEAVY_CHARGE_TIP_GROWTH, _heavy_charge) if _attack_heavy else stats.attack_radius
@@ -2007,16 +2003,6 @@ func _draw() -> void:
 		draw_line(Vector2.ZERO, blade_tip, Color(weapon_color, 0.95), 5.0)
 		draw_line(-blade_tip * 0.6, blade_tip, Color(weapon_color, 0.3), 12.0)
 
-	# Marteau : l'onde de choc au sol, des deux côtés
-	elif _is_slam_wave():
-		if is_on_floor():
-			var reach := _slam_wave_reach()
-			var feet := _feet() - global_position
-			var fade := 1.0 - clampf((_attack_time - stats.heavy_startup - stats.heavy_active) / SLAM_WAVE_TIME, 0.0, 1.0)
-			draw_rect(Rect2(feet + Vector2(-reach, -SLAM_WAVE_RADIUS), Vector2(reach * 2.0, SLAM_WAVE_RADIUS * 2.0)),
-				Color(weapon_color, 0.25 + 0.5 * fade))
-			draw_rect(Rect2(feet + Vector2(-reach, SLAM_WAVE_RADIUS - 3.0), Vector2(reach * 2.0, 3.0)), Color(1, 1, 1, 0.8 * fade))
-
 	# Nunchaku et arc : pendant la charge, un trait vers l'adversaire qui s'allonge avec la charge ;
 	# puis la rafale du nunchaku (une barre de sa couleur, vers le bas puis vers le haut).
 	elif is_attacking() and _attack_heavy and heavy_kind() in [WeaponStats.Heavy.BURST, WeaponStats.Heavy.SHOOT]:
@@ -2089,8 +2075,9 @@ func _draw() -> void:
 		if weapon.heavy == WeaponStats.Heavy.SHOOT:
 			# Les flèches qui restent : des petits traits à côté de l'arc
 			for i in arrows:
-				var x := hand.x - facing * (6.0 + i * 4.0)
-				draw_line(Vector2(x, -6.0), Vector2(x, -18.0), Color(weapon_color, 0.9), 2.0)
+				var x := hand.x - facing * (6.0 + (i % 10) * 3.0)
+				var y := -6.0 - floorf(i / 10.0) * 14.0
+				draw_line(Vector2(x, y), Vector2(x, y - 12.0), Color(weapon_color, 0.9), 1.5)
 
 	_draw_item(body)
 	_draw_ultimate(body)
