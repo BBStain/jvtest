@@ -215,7 +215,13 @@ const NET_VARS := [
 	"item", "item_ammo", "_grenade_fuse", "_grenade_hold", "item_shield_timer",
 	"_swinging", "_swing_anchor", "_swing_up", "arrows", "grapple_mode", "grapple_point", "_item_flash_timer", "_item_flash_kind", "_repair_flash_timer",
 	"ultimate_points", "_ultimate_flash_timer", "_laser_time", "_laser_dir", "_laser_length", "_frozen_timer", "_wave_time", "_bolt_time", "_bolt_dir",
+	"_riposte_timer", "_riposte_attack",
 ]
+## Esquive parfaite : la prochaine attaque lancée dans ce temps (secondes du jeu) est une riposte.
+## Une riposte ne peut pas être contrée par une attaque : seuls le blocage et l'esquive parfaite l'arrêtent.
+const RIPOSTE_WINDOW := 1.2
+const RIPOSTE_KNOCKBACK := 1.5          ## une riposte qui touche projette plus fort
+const RIPOSTE_COLOR := Color(0.7, 1.0, 0.75)
 const LIVES_SHOW_TIME := 2.0            ## durée d'affichage des vies au-dessus de la tête
 
 var stats: CharacterStats = CharacterStats.new()  ## le personnage joué, avec son arme en main (choisi par game.gd)
@@ -285,6 +291,8 @@ var _dash_timer := 0.0
 var _dash_cooldown_timer := 0.0
 var _dash_dir := Vector2.RIGHT
 var _dodge_used := false                ## ce dash a déjà fait une esquive parfaite (une seule par dash)
+var _riposte_timer := 0.0               ## esquive parfaite réussie : la prochaine attaque est une riposte (voir grant_riposte)
+var _riposte_attack := false            ## l'attaque en cours est une riposte
 
 var _attack_time := -1.0                ## temps écoulé depuis le début de l'attaque (-1 = pas d'attaque)
 var _attack_dir := Vector2.RIGHT
@@ -549,6 +557,7 @@ func _tick_timers(delta: float) -> void:
 	_repair_flash_timer -= delta
 	_ultimate_flash_timer -= delta
 	_frozen_timer -= delta
+	_riposte_timer -= delta
 	item_shield_timer -= delta
 	_blink_clock += delta
 
@@ -1135,6 +1144,8 @@ func _try_start_attack(heavy: bool) -> void:
 	_attack_heavy = heavy
 	_attack_time = 0.0
 	_attack_has_hit = false
+	_riposte_attack = has_riposte()  # la riposte part avec cette attaque
+	_riposte_timer = 0.0
 	_heavy_charging = heavy
 	_charge_time = 0.0
 	_heavy_charge = 0.0
@@ -1686,7 +1697,8 @@ func attack_radius() -> float:
 
 
 func attack_knockback() -> float:
-	return stats.heavy_knockback * lerpf(1.0, HEAVY_CHARGE_KNOCKBACK, _heavy_charge) if _attack_heavy else stats.hit_knockback
+	var knockback := stats.heavy_knockback * lerpf(1.0, HEAVY_CHARGE_KNOCKBACK, _heavy_charge) if _attack_heavy else stats.hit_knockback
+	return knockback * RIPOSTE_KNOCKBACK if is_riposte_attack() else knockback
 
 
 func attack_direction() -> Vector2:
@@ -1707,6 +1719,23 @@ func can_perfect_dodge() -> bool:
 
 func mark_perfect_dodge() -> void:
 	_dodge_used = true
+
+
+## Récompense d'une esquive parfaite : la prochaine attaque (légère ou lourde) lancée dans les
+## RIPOSTE_WINDOW secondes est une riposte (voir is_riposte_attack()).
+func grant_riposte() -> void:
+	_riposte_timer = RIPOSTE_WINDOW
+
+
+## Une riposte est prête (on brille en vert).
+func has_riposte() -> bool:
+	return _riposte_timer > 0.0 and not eliminated
+
+
+## L'attaque en cours est une riposte : aucune attaque ne peut la contrer (ni choc, ni contre, ni
+## micro-duel). Seuls le blocage (normal ou parfait) et l'esquive parfaite l'arrêtent.
+func is_riposte_attack() -> bool:
+	return _riposte_attack and is_attacking()
 
 
 ## En train d'esquiver (dash, dash du katana) : ce qui vole (balle, lance) passe au travers.
@@ -1887,6 +1916,8 @@ func fall_out(respawn_position: Vector2) -> void:
 func _lose_life() -> void:
 	lives -= 1
 	_stun_timer = 0.0
+	_riposte_timer = 0.0
+	_riposte_attack = false
 	_frozen_timer = 0.0
 	_invincible_timer = INVINCIBLE_TIME
 	show_lives()
@@ -1957,6 +1988,12 @@ func _draw() -> void:
 	if is_dashing():
 		body_color = body_color.lightened(0.4)
 	draw_rect(body, body_color)
+
+	# Riposte prête (esquive parfaite) : un halo vert qui pulse ; pendant la riposte, un contour vert vif
+	if has_riposte() or is_riposte_attack():
+		var pulse := 0.5 + 0.5 * sin(_blink_clock * 18.0)
+		draw_rect(body.grow(6.0 + 3.0 * pulse), Color(RIPOSTE_COLOR, 0.25 + 0.2 * pulse))
+		draw_rect(body.grow(4.0), Color(RIPOSTE_COLOR, 1.0 if is_riposte_attack() else 0.6 + 0.3 * pulse), false, 3.0)
 
 	# Jauge de contre en phase 2 et plus : un contour de la couleur de la phase (rouge qui pulse en berserk)
 	if phase >= 2:

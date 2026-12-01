@@ -5,7 +5,8 @@ extends Resource
 ## Chaque personnage est un fichier .tres dans le dossier characters/ (ex. characters/barre.tres).
 ## Pour créer un perso : duplique characters/barre.tres, ouvre-le dans Godot, change ses chiffres
 ## dans l'inspecteur, puis ajoute-le dans CHARACTERS de scripts/game_setup.gd.
-## Les valeurs ci-dessous sont celles par défaut (celles de la Barre).
+## Les valeurs ci-dessous sont celles par défaut (perso de référence des tests). Depuis le 2026-12-01,
+## Jib est le standard : Barre et Jumb reprennent sa vitesse (déplacement et attaques).
 ##
 ## Le poids est calculé tout seul à partir de la taille (sauf si on le règle à la main) :
 ## un perso qui prend plus de place est plus lourd. Plus on est lourd, moins on recule, plus

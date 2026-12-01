@@ -22,4 +22,5 @@ heavy_arc_radius = 48.0
 heavy_tip_radius = 21.0
 heavy_knockback = 820.0
 heavy_charge_time = 0.7
+attack_tempo = 0.89
 stamina_sprint_drain = 22.0
