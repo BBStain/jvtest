@@ -64,6 +64,8 @@ static func color_of(item_kind: String) -> Color:
 
 
 func _physics_process(delta: float) -> void:
+	if kind == "balise" or kind in MOVE_KINDS:
+		queue_redraw()  # elle clignote (objets de déplacement : leur halo pulse), aussi chez un copain en ligne
 	if not simulate:
 		return
 	hit_lock -= delta
@@ -73,8 +75,7 @@ func _physics_process(delta: float) -> void:
 	velocity = body.step(self, velocity, SIZE / 2.0, delta)
 	if body.resting:
 		_launched = false
-	if kind == "balise":
-		queue_redraw()  # elle clignote
+
 
 
 ## Un coup (ou une explosion) l'envoie valdinguer.
@@ -116,6 +117,10 @@ func _draw() -> void:
 		return
 	if kind in MOVE_KINDS:
 		# Objet de déplacement : un rond (les autres objets sont des caisses), pour qu'on les reconnaisse.
+		# Un halo qui pulse autour, pour qu'on les repère de loin au milieu des autres objets.
+		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 160.0)
+		draw_circle(Vector2.ZERO, SIZE * (0.95 + 0.25 * pulse), Color(color_of(kind), 0.18 + 0.12 * pulse))
+		draw_arc(Vector2.ZERO, SIZE * (0.95 + 0.25 * pulse), 0.0, TAU, 32, Color(color_of(kind), 0.7), 2.0)
 		draw_circle(Vector2.ZERO, SIZE * 0.6, Color(color_of(kind), 0.9))
 		draw_arc(Vector2.ZERO, SIZE * 0.6, 0.0, TAU, 24, Color(1, 1, 1, 0.8), 2.0)
 		draw_string(ThemeDB.fallback_font, Vector2(-SIZE / 2.0, 6.0), kind.left(1).to_upper(), HORIZONTAL_ALIGNMENT_CENTER,
