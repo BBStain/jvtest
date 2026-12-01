@@ -4778,6 +4778,70 @@ func _ready() -> void:
 	check(Engine.time_scale == 1.0 and game._dodge_focus.is_empty(), "Esquive parfaite : le ralenti et le zoom finissent vite")
 	var guest_state: Array = game.online_state()
 	check(guest_state.size() >= game.ONLINE_HEADER and guest_state[15] is Array, "Esquive parfaite : le zoom est envoyé aux copains en ligne")
+	check(Engine.time_scale == 1.0, "Esquive parfaite : le jeu reprend sa vitesse")
+
+	# Riposte : après une esquive parfaite, la prochaine attaque ne peut être contrée par aucune attaque
+	await new_game()
+	p1 = game.fighters[0]; p2 = game.fighters[1]
+	p1.input_source = Scripted.new(func(s, f): pass)
+	p2.input_source = Scripted.new(func(s, f): pass)
+	await step(30)
+	p1.position.x = 600; p2.position.x = 660
+	p2._dash_timer = 0.5; p2._dash_dir = Vector2.UP; p2._dodge_used = false
+	light_now(p1, Vector2.RIGHT)
+	await step(1)
+	check(p2.has_riposte() and Engine.time_scale <= Game.DODGE_TIME_SCALE + 0.01,
+		"Riposte : l'esquive parfaite donne une riposte et un gros ralenti (x%.2f)" % Engine.time_scale)
+	p2._dash_timer = 0.0
+	p1._cancel_attack(); p1._attack_cooldown_timer = 0.0
+	await step(2)
+	p2.global_position.x = 660; p1.global_position.x = 600
+	p2._try_start_attack(false)
+	check(p2.is_riposte_attack() and not p2.has_riposte(), "Riposte : elle part avec la prochaine attaque")
+	light_now(p2, Vector2.LEFT)
+	light_now(p1, Vector2.RIGHT)  # les deux coups se croisent : d'habitude c'est un choc
+	var riposte_gauge: float = game.gauge.points
+	await step(1)
+	check(touched(p1) and untouched(p2), "Riposte : elle passe à travers une attaque (pas de choc), l'autre est touché")
+	check(game.gauge.points == riposte_gauge, "Riposte : pas un contre, la jauge ne bouge pas")
+	await step(150)
+
+	# Riposte bloquée : le bouclier l'arrête
+	await new_game()
+	p1 = game.fighters[0]; p2 = game.fighters[1]
+	p1.input_source = Scripted.new(func(s, f): s.block_held = true)
+	p2.input_source = Scripted.new(func(s, f): pass)
+	await step(40)
+	p1.position.x = 600; p2.position.x = 660
+	p2.grant_riposte()
+	p2._try_start_attack(false)
+	light_now(p2, Vector2.LEFT)
+	var riposte_shield := p1.shield
+	await step(1)
+	check(p2.is_riposte_attack() or p2._attack_has_hit or not p2.is_attacking(), "Riposte bloquée : la riposte est bien partie")
+	check(untouched(p1) and p1.shield < riposte_shield, "Riposte bloquée : le bouclier l'arrête (%d -> %d)" % [riposte_shield, p1.shield])
+
+	# Riposte : elle ne dure qu'un moment
+	p2._riposte_attack = false
+	p2.grant_riposte()
+	await step(int(Fighter.RIPOSTE_WINDOW * 60) + 5)
+	check(not p2.has_riposte(), "Riposte : elle se perd si on n'attaque pas vite")
+
+	# À 3 joueurs : esquive parfaite et riposte, mais pas de ralenti (tout le monde serait ralenti)
+	GameSetup.player_devices = [[{"type": "keyboard", "layout": 0}], [{"type": "keyboard", "layout": 1}], [{"type": "joypad", "id": 5}]]
+	await new_game()
+	GameSetup.player_devices = []
+	p1 = game.fighters[0]; p2 = game.fighters[1]
+	for f in game.fighters:
+		f.input_source = Scripted.new(func(s, fr): pass)
+	await step(30)
+	game.fighters[2].position.x = 1200
+	p1.position.x = 600; p2.position.x = 660
+	p2._dash_timer = 0.5; p2._dash_dir = Vector2.UP; p2._dodge_used = false
+	light_now(p1, Vector2.RIGHT)
+	await step(1)
+	check(game.fighters.size() == 3 and p2.has_riposte() and Engine.time_scale == 1.0,
+		"Riposte à 3 joueurs : riposte donnée, pas de ralenti (x%.2f)" % Engine.time_scale)
 
 	print("ECHECS: %d" % failures)
 	get_tree().quit(1 if failures > 0 else 0)
