@@ -5,5 +5,21 @@
 [resource]
 script = ExtResource("1_stats")
 display_name = "Barre"
-description = "Le personnage de base : rapide et équilibré."
+description = "Équilibrée : même vitesse que Jib, un peu plus de portée et de poids."
 ultimate = "laser"
+run_speed = 640.0
+ground_accel = 9500.0
+air_accel = 6200.0
+jump_speed = 880.0
+double_jump_speed = 815.0
+dash_speed = 1520.0
+dash_time = 0.12
+heavy_charge_time = 0.7
+stamina_sprint_drain = 22.0
+attack_tempo = 0.89
+attack_reach = 72.0
+hit_knockback = 650.0
+heavy_arc_radius = 52.0
+heavy_tip_radius = 22.0
+heavy_knockback = 880.0
+weight = 0.88

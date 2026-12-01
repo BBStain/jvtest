@@ -13,7 +13,7 @@ class Scripted extends InputSource:
 		return s
 
 var game: Node
-var base := CharacterStats.new()  ## les stats par défaut (la Barre)
+var base := CharacterStats.new()  ## les stats par défaut (celles du perso de référence des tests)
 ## Une attaque légère qui touche tout de suite, de toute sa longueur (préparation finie, barre déployée)
 var light_hit_time := base.attack_startup + Fighter.LIGHT_DEPLOY_TIME
 ## Frames entre l'appui sur X et le moment où le coup léger touche au plus loin
@@ -61,6 +61,7 @@ func shot(name: String) -> void:
 func _ready() -> void:
 	shot_dir = OS.get_environment("SHOT_DIR")
 	Ville.variety = false  # la Ville toujours pareille pour les tests (sauf ceux de la variété, plus bas)
+	GameSetup.default_character = "res://tests/perso_reference.tres"  # les stats par défaut (voir "base")
 	var p1: Fighter
 	var p2: Fighter
 
@@ -861,25 +862,21 @@ func _ready() -> void:
 	var barre := load("res://characters/barre.tres") as CharacterStats
 	var jumb := load("res://characters/jumb.tres") as CharacterStats
 	var jib := load("res://characters/jib.tres") as CharacterStats
-	check(is_equal_approx(barre.mass(), 1.0) and jumb.mass() > 1.2 and jib.mass() < 0.85,
-		"Poids selon la taille : Barre %.2f, Jumb %.2f, Jib %.2f" % [barre.mass(), jumb.mass(), jib.mass()])
-	var jump_ratio := pow(jumb.jump_speed / barre.jump_speed, 2.0)
-	check(jump_ratio > 0.88 and jump_ratio < 0.97, "Jumb saute juste un peu moins haut (%d %%)" % roundi(jump_ratio * 100.0))
-	check(jumb.run_speed < barre.run_speed and jib.run_speed > barre.run_speed, "Jumb plus lent, Jib plus rapide")
-	check(absf(jumb.dash_speed * jumb.dash_time - barre.dash_speed * barre.dash_time) < 5.0 and jumb.dash_speed < barre.dash_speed,
-		"Jumb : dash de même longueur mais plus lent")
-	check(jib.dash_speed > barre.dash_speed and jib.heavy_charge_time < barre.heavy_charge_time
-		and jib.stamina_sprint_drain < barre.stamina_sprint_drain and jumb.stamina_sprint_drain > barre.stamina_sprint_drain,
-		"Jib : dash plus rapide, charge plus courte ; endurance : Jib la vide moins vite, Jumb plus vite")
-	check(is_equal_approx(barre.tempo(), 1.0) and absf(jumb.tempo() - 1.2) < 0.01 and absf(jib.tempo() - 0.89) < 0.01,
-		"Vitesse d'attaque selon le poids : Barre x%.2f, Jumb x%.2f, Jib x%.2f" % [barre.tempo(), jumb.tempo(), jib.tempo()])
-	check(jib.light_startup() < barre.light_startup() and barre.light_startup() < jumb.light_startup()
-		and jib.cooldown(false) < barre.cooldown(false) and barre.cooldown(false) < jumb.cooldown(false)
-		and jib.cooldown(true) < barre.cooldown(true) and barre.cooldown(true) < jumb.cooldown(true),
-		"Jib arme et recharge plus vite, Jumb plus lentement (recharge %.2f / %.2f / %.2f s)" % [jib.cooldown(false), barre.cooldown(false), jumb.cooldown(false)])
+	# Jib est le standard (Stain, 2026-12-01) : tous bougent et attaquent à sa vitesse ;
+	# il reste un peu de poids et de portée en plus pour la Barre, puis pour Jumb.
+	for c in [barre, jumb]:
+		for prop in ["run_speed", "ground_accel", "air_accel", "jump_speed", "double_jump_speed", "dash_speed",
+				"dash_time", "dash_cooldown", "heavy_charge_time", "stamina_sprint_drain", "gravity"]:
+			check(is_equal_approx(c.get(prop), jib.get(prop)), "Équilibrage : %s a le même %s que Jib" % [c.display_name, prop])
+	check(jib.mass() < barre.mass() and barre.mass() < jumb.mass() and jumb.mass() <= 1.05,
+		"Poids proches : Jib %.2f < Barre %.2f < Jumb %.2f" % [jib.mass(), barre.mass(), jumb.mass()])
+	check(absf(barre.light_startup() - jib.light_startup()) < 0.001 and absf(jumb.cooldown(false) - jib.cooldown(false)) < 0.001
+		and absf(jumb.cooldown(true) - jib.cooldown(true)) < 0.001 and absf(jib.tempo() - 0.89) < 0.01,
+		"Même vitesse d'attaque pour tous (recharge %.2f / %.2f / %.2f s)" % [jib.cooldown(false), barre.cooldown(false), jumb.cooldown(false)])
 	check(jib.attack_reach < barre.attack_reach and barre.attack_reach < jumb.attack_reach
-		and jib.heavy_arc_radius < barre.heavy_arc_radius and barre.heavy_arc_radius < jumb.heavy_arc_radius,
-		"Portée : Jib la plus courte, Jumb la plus longue")
+		and jib.heavy_arc_radius < barre.heavy_arc_radius and barre.heavy_arc_radius < jumb.heavy_arc_radius
+		and jumb.attack_reach < jib.attack_reach * 1.6,
+		"Portée : Jib la plus courte, Jumb la plus longue (sans trop d'écart)")
 	GameSetup.player_characters = ["res://characters/jumb.tres", "res://characters/jib.tres"]
 	await new_game()
 	GameSetup.player_characters = []
@@ -889,8 +886,8 @@ func _ready() -> void:
 	await step(40)
 	p1.position = Vector2(600, p1.position.y); p2.position = Vector2(680, p2.position.y)
 	game._clash(p1, p2, Vector2(640, 520))
-	check(absf(p2.velocity.x) > absf(p1.velocity.x) * 2.5,
-		"Contre Jumb / Jib : Jib (léger) repoussé bien plus loin (%.0f contre %.0f)" % [p2.velocity.x, p1.velocity.x])
+	check(absf(p2.velocity.x) > absf(p1.velocity.x) * 1.2,
+		"Contre Jumb / Jib : Jib (léger) repoussé plus loin (%.0f contre %.0f)" % [p2.velocity.x, p1.velocity.x])
 	await step(30)
 	p2.input_source = Scripted.new(func(s, f):
 		s.heavy_pressed = f == 1
@@ -902,8 +899,8 @@ func _ready() -> void:
 			full_frames = i
 			break
 	await shot("16_jumb_jib")
-	check(full_frames > 0 and full_frames < 50, "Jib : sa lourde arrive au max plus vite (%.2f s)" % (full_frames / 60.0))
-	# Le coup léger de Jumb part plus tard et sa recharge dure plus longtemps (en phase 1 de la jauge)
+	check(full_frames > 0 and full_frames < 50, "Jib : sa lourde arrive vite au max (%.2f s)" % (full_frames / 60.0))
+	# Le coup léger de Jumb part aussi vite que celui de Jib (en phase 1 de la jauge)
 	await step(90)
 	p1.input_source = Scripted.new(func(s, f): s.attack_pressed = f == 1)
 	var jumb_active := -1
@@ -912,10 +909,10 @@ func _ready() -> void:
 		if p1.is_attack_active():
 			jumb_active = i
 			break
-	check(jumb_active >= int(jumb.light_startup() * 60.0) - 1 and jumb_active > int(barre.light_startup() * 60.0),
-		"Jumb : son coup léger s'arme plus longtemps (%.2f s)" % (jumb_active / 60.0))
+	check(jumb_active >= int(jumb.light_startup() * 60.0) - 1 and jumb_active <= int(ceil(jib.light_startup() * 60.0)) + 1,
+		"Jumb : son coup léger s'arme aussi vite que Jib (%.2f s)" % (jumb_active / 60.0))
 	check(absf(p1._cooldown(false) - jumb.cooldown(false)) < 0.001 and absf(p2._cooldown(true) - jib.cooldown(true)) < 0.001,
-		"La recharge en jeu suit le poids (Jumb %.2f s, lourde de Jib %.2f s)" % [p1._cooldown(false), p2._cooldown(true)])
+		"La recharge en jeu suit les stats du perso (Jumb %.2f s, lourde de Jib %.2f s)" % [p1._cooldown(false), p2._cooldown(true)])
 
 	# 11c) Chaque perso monte sur la plateforme du milieu en un seul saut (Jumb saute un peu moins haut,
 	# mais ça ne doit pas l'empêcher d'aller là où va la Barre)
