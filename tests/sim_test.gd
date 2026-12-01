@@ -886,7 +886,7 @@ func _ready() -> void:
 	await step(40)
 	p1.position = Vector2(600, p1.position.y); p2.position = Vector2(680, p2.position.y)
 	game._clash(p1, p2, Vector2(640, 520))
-	check(absf(p2.velocity.x) > absf(p1.velocity.x) * 1.2,
+	check(absf(p2.velocity.x) > absf(p1.velocity.x) * 1.1,
 		"Contre Jumb / Jib : Jib (léger) repoussé plus loin (%.0f contre %.0f)" % [p2.velocity.x, p1.velocity.x])
 	await step(30)
 	p2.input_source = Scripted.new(func(s, f):

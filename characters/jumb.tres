@@ -24,4 +24,4 @@ hit_knockback = 700.0
 heavy_arc_radius = 62.0
 heavy_tip_radius = 24.0
 heavy_knockback = 940.0
-weight = 1.0
+weight = 0.88
