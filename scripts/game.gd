@@ -1135,8 +1135,13 @@ func _resolve_hits() -> void:
 					window.smash()
 		reached[attacker] = []
 		for victim in fighters:
-			if victim == attacker or not _segment_hits_rect(
-					attacker.attack_start(), attacker.attack_center(), attacker.attack_radius(), victim.body_rect()):
+			if victim == attacker:
+				continue
+			if not _segment_hits_rect(attacker.attack_start(), attacker.attack_center(), attacker.attack_radius(), victim.body_rect()):
+				# Warp pack : le coup visait la place qu'on vient de quitter = esquive parfaite.
+				if victim.is_warping() and victim.can_perfect_dodge() and _segment_hits_rect(
+						attacker.attack_start(), attacker.attack_center(), attacker.attack_radius(), victim.warp_from_rect()):
+					_perfect_dodge(victim, attacker, victim.warp_from_rect().get_center())
 				continue
 			if victim.can_be_hit():
 				reached[attacker].append(victim)
@@ -2580,8 +2585,14 @@ func _resolve_barrel(barrel: Projectile) -> void:
 ## la balle le traversait lentement pendant les ralentis et semblait coincée dans le perso.
 func _projectile_victim(projectile: Projectile) -> Fighter:
 	for victim in fighters:
-		if victim.player_index == projectile.owner_index or victim.eliminated or not _segment_hits_rect(
-				projectile.tail(), projectile.tip(), Projectile.RADIUS, victim.body_rect()):
+		if victim.player_index == projectile.owner_index or victim.eliminated:
+			continue
+		if not _segment_hits_rect(projectile.tail(), projectile.tip(), Projectile.RADIUS, victim.body_rect()):
+			# Warp pack : le tir visait la place qu'on vient de quitter = esquive parfaite.
+			if victim.is_warping() and victim.can_perfect_dodge() and projectile.owner_index >= 0 \
+					and projectile.owner_index < fighters.size() and _segment_hits_rect(
+					projectile.tail(), projectile.tip(), Projectile.RADIUS, victim.warp_from_rect()):
+				_perfect_dodge(victim, fighters[projectile.owner_index], projectile.tip())
 			continue
 		if not victim.is_dodging():
 			return victim

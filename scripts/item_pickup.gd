@@ -13,11 +13,12 @@ extends Node2D
 ##   balise   : Ville seulement (pas dans KINDS) : RT appelle un mecha, qui tombe du ciel (voir Game.call_mecha)
 ## Objets de déplacement (MOVE_KINDS, LT, à part de l'objet de RT ; voir Fighter.take_move_item) :
 ##   bottes   : bottes fusées, LT gardé = on fonce vers le stick gauche (Fighter.BOOTS_FUEL)
+##   warp     : warp pack, appui sur LT = téléportation vers le stick gauche, compte comme une esquive (Fighter.WARP_CHARGES)
 ## Dessin très simple (une caisse de couleur avec une lettre) : à remplacer par un graphiste.
 
 const KINDS := ["pistolet", "grenade", "bouclier", "vie", "grappin"]
 const VILLE_KINDS := ["fusil", "lance_roquette"]  ## en plus dans la Ville (l'objet M "missiles" n'apparaît plus, Stain 2026-10-31)
-const MOVE_KINDS := ["bottes"]  ## objets de déplacement : ils tombent à part (voir Game.MOVE_ITEM_SPAWN_TIME)
+const MOVE_KINDS := ["bottes", "warp"]  ## objets de déplacement : ils tombent à part (voir Game.MOVE_ITEM_SPAWN_TIME)
 const SIZE := 26.0
 const MAX_FALL := 600.0                 ## il tombe du ciel doucement (plus vite s'il est frappé)
 
@@ -57,6 +58,8 @@ static func color_of(item_kind: String) -> Color:
 			return Color(0.9, 0.35, 0.55)
 		"bottes":
 			return Color(1.0, 0.55, 0.15)
+		"warp":
+			return Color(0.65, 0.4, 1.0)
 	return Color.WHITE
 
 

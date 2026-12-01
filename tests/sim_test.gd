@@ -440,6 +440,48 @@ func _ready() -> void:
 	await step(10)
 	check(not p1.is_boosting(), "Bottes : pas en bloquant")
 	p1.input_source = Scripted.new(func(s, f): pass)
+	# 4l) Warp pack : appui sur LT = téléportation vers le stick, 3 fois ; compte comme une esquive
+	await new_game()
+	p1 = game.fighters[0]; p2 = game.fighters[1]
+	p2.input_source = Scripted.new(func(s, f): pass)
+	p1.input_source = Scripted.new(func(s, f): pass)
+	p1.position = Vector2(400, 540); p2.position = Vector2(1100, 540)
+	await step(30)
+	p1.take_move_item("warp")
+	var warp_x := p1.position.x
+	p1.input_source = Scripted.new(func(s, f):
+		s.stick.x = 1.0 if f < 3 else 0.0
+		s.sprint_held = f >= 1 and f < 20)
+	await step(3)
+	check(p1.position.x > warp_x + Fighter.WARP_DIST * 0.9 and p1.is_warping() and p1.is_dodging() and p1.move_charges == Fighter.WARP_CHARGES - 1,
+		"Warp : téléporté vers le stick (%.0f px), c'est une esquive" % (p1.position.x - warp_x))
+	await shot("11_warp")
+	warp_x = p1.position.x
+	await step(20)
+	check(absf(p1.position.x - warp_x) < 60, "Warp : garder LT ne refait pas de téléportation")
+	# Un coup qui visait l'ancienne place pendant l'esquive = esquive parfaite
+	await new_game()
+	p1 = game.fighters[0]; p2 = game.fighters[1]
+	p1.input_source = Scripted.new(func(s, f): pass)
+	p2.input_source = Scripted.new(func(s, f): pass)
+	p1.position = Vector2(600, 540); p2.position = Vector2(690, 540)
+	await step(30)
+	p1.take_move_item("warp")
+	p2.input_source = Scripted.new(func(s, f): s.attack_pressed = f == 1)
+	var dodged := false
+	for f in 40:
+		if f == int(p2.stats.light_startup() * 60.0) - 2:
+			p1.input_source = Scripted.new(func(s, g):
+				s.stick.x = -1.0
+				s.sprint_held = true)
+		await step(1)
+		dodged = dodged or (p1._dodge_used and p1.is_warping())
+	check(dodged and untouched(p1), "Warp : un coup qui visait l'ancienne place = esquive parfaite")
+	p1.input_source = Scripted.new(func(s, f):
+		s.sprint_held = f % 40 < 2)
+	await step(200)
+	check(p1.move_item == "", "Warp : vide après %d téléportations, il disparaît" % Fighter.WARP_CHARGES)
+
 	# Elles tombent toutes seules (une à la fois)
 	Game.move_item_spawns = true
 	for pickup in game.pickups.duplicate():
