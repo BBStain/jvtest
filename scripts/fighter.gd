@@ -188,6 +188,12 @@ const BERSERK_RANGE := 1.3              ## ... et vont 1,3 fois plus loin
 const BOOTS_FUEL := 4.0                 ## secondes de poussée en tout ; vide = les bottes disparaissent
 const BOOTS_SPEED := 980.0              ## vitesse atteinte en poussant
 const BOOTS_ACCEL := 4200.0             ## on y arrive vite, mais on garde un peu d'élan en tournant
+##   warp   : appui sur LT = on se téléporte vers le stick gauche ; ça compte comme une esquive (esquive parfaite possible)
+const WARP_CHARGES := 3                 ## téléportations, puis le warp pack disparaît
+const WARP_DIST := 280.0                ## distance (on s'arrête contre un mur ou un sol)
+const WARP_COOLDOWN := 0.45             ## entre deux téléportations
+const WARP_DODGE_TIME := 0.2            ## esquive après la téléportation : un coup visant l'ancienne ou la nouvelle place passe au travers
+const WARP_END_SPEED := 250.0           ## petit élan gardé dans la direction de la téléportation
 const FUEL_SHOW_TIME := 1.0             ## la jauge de carburant reste affichée ce temps après avoir poussé
 
 # --- Coup reçu ---
@@ -208,7 +214,7 @@ const MAX_LIVES := 10                  ## l'objet « vie » ne fait pas monter a
 const NET_VARS := [
 	"position", "velocity", "facing", "lives", "eliminated", "visible",
 	"_attack_time", "_attack_dir", "_attack_heavy", "_heavy_charging", "_charge_time", "_heavy_charge",
-	"move_item", "move_fuel", "_boosting", "_fuel_show_timer",
+	"move_item", "move_fuel", "_boosting", "_fuel_show_timer", "move_charges", "_warp_timer", "_warp_from", "_warp_to",
 	"shield", "shield_broken", "_blocking", "_shield_broken_timer", "_shield_flash_timer",
 	"_invincible_timer", "_lives_show_timer", "_blink_clock", "_dash_timer", "_dash_dir", "_wall_normal_x",
 	"_stun_timer", "_block_hold_time", "weapon_id", "weapon_away", "weapon_counters",
@@ -314,6 +320,12 @@ var move_item := ""                     ## l'objet de déplacement en main ("" =
 var move_fuel := 0.0                    ## bottes : secondes de poussée qui restent
 var _boosting := false                  ## bottes allumées cette frame
 var _fuel_show_timer := 0.0
+var move_charges := 0                   ## warp : téléportations qui restent
+var _warp_timer := 0.0                  ## > 0 juste après une téléportation (esquive en cours)
+var _warp_cooldown := 0.0
+var _warp_from := Vector2.ZERO          ## d'où l'on vient de partir (une ombre y reste un instant)
+var _warp_to := Vector2.ZERO
+var _lt_held_before := false            ## pour repérer l'appui sur LT (le warp part à l'appui, pas en gardant)
 
 var shield := 0
 var shield_broken := false              ## cassé : plus de blocage jusqu'à la fin de la partie
@@ -482,6 +494,9 @@ func physics_tick(input: InputState, delta: float) -> void:
 
 	_update_block(input, delta)
 	_update_boots(input, delta)
+	if input.sprint_held and not _lt_held_before and move_item == "warp":
+		_try_warp(input)
+	_lt_held_before = input.sprint_held
 
 	if input.dash_pressed and not _blocking:
 		_try_start_dash(input, on_floor)
@@ -554,6 +569,8 @@ func _tick_timers(delta: float) -> void:
 	_mecha_reboard_timer -= delta
 	_item_cooldown -= delta
 	_item_flash_timer -= delta
+	_warp_timer -= delta
+	_warp_cooldown -= delta
 	_repair_flash_timer -= delta
 	_ultimate_flash_timer -= delta
 	_frozen_timer -= delta
@@ -575,6 +592,37 @@ func _update_boots(input: InputState, delta: float) -> void:
 		move_fuel = 0.0
 		move_item = ""
 	_jump_rising = false
+
+
+## Warp pack : on réapparaît WARP_DIST plus loin vers le stick (devant soi s'il est lâché), sans
+## traverser les murs. Pendant WARP_DODGE_TIME, c'est une esquive (voir can_perfect_dodge, warp_from_rect).
+func _try_warp(input: InputState) -> void:
+	if move_charges <= 0 or _warp_cooldown > 0.0 or _blocking or is_dashing() or _is_attack_startup_or_active():
+		return
+	var dir := input.stick
+	dir = dir.normalized() if dir.length() > 0.3 else Vector2(facing, 0.0)
+	_warp_from = global_position
+	var hit := move_and_collide(dir * WARP_DIST, true)
+	global_position += hit.get_travel() if hit != null else dir * WARP_DIST
+	_warp_to = global_position
+	velocity = dir * WARP_END_SPEED
+	_jump_rising = false
+	_knockback_timer = 0.0
+	_warp_timer = WARP_DODGE_TIME
+	_warp_cooldown = WARP_COOLDOWN
+	_dodge_used = false
+	move_charges -= 1
+	if move_charges <= 0:
+		move_item = ""
+
+
+func is_warping() -> bool:
+	return _warp_timer > 0.0
+
+
+## La place qu'on vient de quitter en se téléportant : un coup qui l'aurait touchée est esquivé.
+func warp_from_rect() -> Rect2:
+	return Rect2(_warp_from - stats.body_size / 2.0, stats.body_size)
 
 
 func _tick_boots(input: InputState, delta: float) -> void:
@@ -684,6 +732,7 @@ func take_move_item(kind: String) -> bool:
 		return false
 	move_item = kind
 	move_fuel = BOOTS_FUEL
+	move_charges = WARP_CHARGES
 	_item_flash_timer = ITEM_FLASH_TIME
 	_item_flash_kind = kind
 	return true
@@ -1708,13 +1757,13 @@ func attack_direction() -> Vector2:
 ## Peut-on se faire toucher ? Non pendant un dash (aussi celui du katana) ou une invincibilité.
 ## Le dash du katana peut quand même être contré (voir game.gd).
 func can_be_hit() -> bool:
-	return not eliminated and mecha == null and not is_dashing() and not is_katana_dashing() and not is_invincible()
+	return not eliminated and mecha == null and not is_dashing() and not is_warping() and not is_katana_dashing() and not is_invincible()
 
 
 ## Esquive parfaite : un coup (ou un tir) qui nous aurait touchés passe à travers notre dash.
 ## Une seule par dash ; pas pendant l'invincibilité après une vie perdue, ni dans un mecha.
 func can_perfect_dodge() -> bool:
-	return is_dashing() and not _dodge_used and not eliminated and mecha == null and not is_invincible()
+	return (is_dashing() or is_warping()) and not _dodge_used and not eliminated and mecha == null and not is_invincible()
 
 
 func mark_perfect_dodge() -> void:
@@ -1740,7 +1789,7 @@ func is_riposte_attack() -> bool:
 
 ## En train d'esquiver (dash, dash du katana) : ce qui vole (balle, lance) passe au travers.
 func is_dodging() -> bool:
-	return is_dashing() or is_katana_dashing() or mecha != null
+	return is_dashing() or is_warping() or is_katana_dashing() or mecha != null
 
 
 func body_rect() -> Rect2:
@@ -2336,6 +2385,21 @@ func _draw_ultimate(body: Rect2) -> void:
 
 ## L'objet de déplacement : bottes = deux petits blocs orange aux pieds, avec une flamme quand elles poussent.
 func _draw_move_item(body: Rect2) -> void:
+	var warp_color := ItemPickup.color_of("warp")
+	if is_warping():
+		# L'ombre laissée à l'ancienne place, et un trait jusqu'à la nouvelle.
+		var t := _warp_timer / WARP_DODGE_TIME
+		var ghost := Rect2(to_local(_warp_from) - body.size / 2.0, body.size)
+		draw_rect(ghost, Color(warp_color, 0.5 * t))
+		draw_rect(ghost, Color(1, 1, 1, 0.6 * t), false, 2.0)
+		draw_line(to_local(_warp_from), Vector2.ZERO, Color(warp_color, 0.5 * t), 3.0)
+		draw_rect(body.grow(4.0), Color(warp_color, 0.9 * t), false, 3.0)
+	if move_item == "warp":
+		# Un petit sac violet dans le dos, et un point par téléportation qui reste.
+		var pack := Rect2(Vector2(-facing * (body.size.x / 2.0 + 2.0) - 5.0, -body.size.y * 0.3), Vector2(10.0, 16.0))
+		draw_rect(pack, warp_color)
+		for i in move_charges:
+			draw_circle(pack.position + Vector2(5.0, -5.0 - i * 6.0), 2.0, Color(0.9, 0.8, 1.0))
 	if move_item == "bottes":
 		var boot_color := ItemPickup.color_of("bottes")
 		var foot_y := body.size.y / 2.0
