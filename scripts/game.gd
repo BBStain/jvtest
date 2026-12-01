@@ -95,10 +95,10 @@ const WEAPON_BREAK_TIME_SCALE := 0.25       ## arme cassée (3e contre de sa lou
 const WEAPON_BREAK_SLOWMO := 0.8            ## ... pendant 0,8 vraie seconde...
 const WEAPON_BREAK_CAMERA_MARGIN := Vector2(260, 180)  ## ... et la caméra zoome fort sur l'arme qui casse
 const WEAPON_BREAK_ZOOM_MAX := 2.4
-const DODGE_TIME_SCALE := 0.5               ## esquive parfaite : léger ralenti...
-const DODGE_SLOWMO := 0.35                  ## ... pendant 0,35 vraie seconde...
-const DODGE_CAMERA_MARGIN := Vector2(520, 340)  ## ... et petit zoom sur les deux joueurs (1 contre 1)
-const DODGE_ZOOM_MAX := 1.5
+const DODGE_TIME_SCALE := 0.25              ## esquive parfaite : gros ralenti (1 contre 1)...
+const DODGE_SLOWMO := 0.9                   ## ... pendant 0,9 vraie seconde...
+const DODGE_CAMERA_MARGIN := Vector2(340, 230)  ## ... et zoom serré sur les deux joueurs (1 contre 1)
+const DODGE_ZOOM_MAX := 2.0
 const DODGE_COLOR := Color(0.7, 1.0, 0.75)  ## la marque d'une esquive parfaite
 
 # --- 1 contre 1 : tant qu'un joueur est sonné, la caméra serre les deux joueurs et le temps ralentit un peu ---
@@ -733,6 +733,9 @@ func _resolve_clashes() -> void:
 			# Ça couvre aussi deux attaques légères dans le même sens (l'un frappe le dos de l'autre).
 			if _points_away(a, b) or _points_away(b, a):
 				continue
+			# Une riposte (esquive parfaite) ne fait pas de choc : elle passe (deux ripostes, si).
+			if a.is_riposte_attack() != b.is_riposte_attack():
+				continue
 			var closest := Geometry2D.get_closest_points_between_segments(
 				a.attack_start(), a.attack_center(), b.attack_start(), b.attack_center())
 			if closest[0].distance_to(closest[1]) > a.attack_radius() + b.attack_radius():
@@ -1149,10 +1152,15 @@ func _resolve_hits() -> void:
 		landed.append({"attacker": attacker, "victim": victim, "dir": hit_dir,
 			"knockback": attacker.attack_knockback(), "heavy": attacker.is_heavy_attack()})
 	# Deux joueurs qui se touchent l'un l'autre : choc, leurs deux coups sont annulés.
+	# Sauf contre une riposte (esquive parfaite) : elle gagne, l'autre coup est annulé.
 	var clashed: Array[Fighter] = []
 	for hit in landed:
 		for other in landed:
 			if other.attacker == hit.victim and other.victim == hit.attacker and not hit.attacker in clashed:
+				if hit.attacker.is_riposte_attack() != other.attacker.is_riposte_attack():
+					var beaten: Fighter = other.attacker if hit.attacker.is_riposte_attack() else hit.attacker
+					clashed.append(beaten)  # son coup ne touche pas (la riposte, elle, touche)
+					continue
 				clashed.append(hit.attacker)
 				clashed.append(hit.victim)
 				_clash(hit.attacker, hit.victim, (hit.attacker.global_position + hit.victim.global_position) / 2.0)
@@ -1178,6 +1186,8 @@ func _resolve_hits() -> void:
 			_clash(attacker, victim, (attacker.global_position + victim.global_position) / 2.0, victim)
 			continue
 		attacker.mark_attack_hit()
+		if attacker.is_riposte_attack():
+			_spawn_clash_mark(victim.global_position, false, DODGE_COLOR)
 		if attacker.is_hammer_swing():
 			_hammer_blast(attacker, attacker.attack_center())  # la tête du marteau touche : elle explose
 			continue
@@ -1199,6 +1209,8 @@ func _hammer_blast(fighter: Fighter, where: Vector2) -> void:
 ## Le coup de l'attaquant arrive pendant que la victime arme (ou donne) une attaque légère vers lui :
 ## c'est un contre. On a donc le temps de voir le coup partir et d'y répondre.
 func _counters(victim: Fighter, attacker: Fighter) -> bool:
+	if attacker.is_riposte_attack():
+		return false  # une riposte (esquive parfaite) ne se contre pas par une attaque
 	return victim.is_light_attack_under_way() and not _points_away(victim, attacker)
 
 
@@ -2573,14 +2585,21 @@ func _projectile_victim(projectile: Projectile) -> Fighter:
 
 
 ## Esquive parfaite : un coup ou un tir qui nous aurait touchés passe à travers notre dash.
-## Récompense (choix de Stain) : nos recharges d'attaque repartent de zéro, petit zoom et léger
-## ralenti. Le ralenti ne coupe pas un ralenti plus fort (micro-duel, arme cassée) ; celui d'un
-## joueur sonné reprend après. Pas un contre : la jauge ne bouge pas.
+## Récompense (choix de Stain) : nos recharges d'attaque repartent de zéro, une onde verte, gros
+## ralenti + zoom serré (1 contre 1), et notre prochaine attaque est une riposte que seuls le
+## blocage et l'esquive parfaite arrêtent (voir Fighter.grant_riposte). Le ralenti ne coupe pas un
+## ralenti plus fort (micro-duel, arme cassée) ; celui d'un joueur sonné reprend après. À 3 ou 4,
+## pas de ralenti (tout le monde serait ralenti). Pas un contre : la jauge ne bouge pas.
+## Tout ce qui compte comme une esquive (dash, et plus tard d'autres objets) passe par ici.
 func _perfect_dodge(dodger: Fighter, attacker: Fighter, where: Vector2) -> void:
 	dodger.mark_perfect_dodge()
 	dodger.reset_cooldown()
+	dodger.grant_riposte()
 	_spawn_clash_mark(where, false, DODGE_COLOR)
 	if _is_online_guest():
+		return
+	_spawn_explosion(dodger.global_position, DODGE_COLOR)
+	if _alive_count() > 2:
 		return
 	if not _time_engine.is_active() or _time_engine.is_playing(_stun_slowmo) or _time_engine.is_playing(_dodge_slowmo):
 		_dodge_focus = [dodger, attacker]

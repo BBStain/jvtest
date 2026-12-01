@@ -41,6 +41,9 @@ const WEAPONS := [
 static var player_devices: Array = []
 ## Le personnage de chaque joueur (chemin d'un fichier de CHARACTERS). Vide = le premier de la liste.
 static var player_characters: Array = []
+## Le perso pris quand un joueur n'a rien choisi (vide = le premier de CHARACTERS). Les tests y mettent
+## un perso de référence fixe, pour que l'équilibrage des vrais persos ne casse pas les tests des règles.
+static var default_character := ""
 ## L'arme de chaque joueur (chemin d'un fichier de WEAPONS). Vide = mains nues.
 static var player_weapons: Array = []
 ## La map de la partie : le chemin d'une scène de MAPS, ou une map faite dans l'éditeur
@@ -72,7 +75,7 @@ static func devices_or_default() -> Array:
 
 ## Le personnage du joueur n°player_index (le premier personnage si rien n'a été choisi).
 static func character_for(player_index: int) -> CharacterStats:
-	var path: String = CHARACTERS[0]
+	var path: String = default_character if default_character != "" else CHARACTERS[0]
 	if player_index < player_characters.size() and player_characters[player_index] != "":
 		path = player_characters[player_index]
 	return load(path) as CharacterStats

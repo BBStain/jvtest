@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="CharacterStats" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/character_stats.gd" id="1_stats"]
+
+[resource]
+script = ExtResource("1_stats")
+display_name = "Barre"
+description = "Perso des tests : l'ancienne Barre (stats par défaut de CharacterStats), qui ne bouge pas avec l'équilibrage."
+ultimate = "laser"
