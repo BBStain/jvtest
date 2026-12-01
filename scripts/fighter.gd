@@ -179,11 +179,14 @@ const BERSERK_JUMP := 1.12              ## ... on saute plus haut...
 const BERSERK_ATTACK_SPEED := 1.4       ## ... les attaques partent et se chargent 1,4 fois plus vite...
 const BERSERK_RANGE := 1.3              ## ... et vont 1,3 fois plus loin
 
-# --- Course (LT / Shift, à maintenir) et endurance ---
-const STAMINA_BLOCK_SPRINT_MULT := 2.33  ## en bloquant tout en courant, l'endurance part 2,33 fois plus vite
-const STAMINA_REGEN_DELAY := 0.6        ## temps avant que l'endurance remonte
-const STAMINA_RESTART := 25.0           ## jauge vide : il faut remonter jusque-là pour recourir
-const STAMINA_SHOW_TIME := 1.0          ## la jauge reste affichée ce temps après être pleine
+# --- Objets de déplacement (LT / Shift) : ils remplacent la course (Stain 2026-12-01) ---
+## Sans objet de déplacement, LT ne fait rien. On en ramasse un en passant dessus (voir ItemPickup.MOVE_KINDS) ;
+## c'est un emplacement à part de l'objet de RT. On le garde quand on perd une vie.
+##   bottes : LT gardé = on fonce là où pousse le stick gauche (vers le haut s'il est lâché), tant qu'il reste du carburant
+const BOOTS_FUEL := 4.0                 ## secondes de poussée en tout ; vide = les bottes disparaissent
+const BOOTS_SPEED := 980.0              ## vitesse atteinte en poussant
+const BOOTS_ACCEL := 4200.0             ## on y arrive vite, mais on garde un peu d'élan en tournant
+const FUEL_SHOW_TIME := 1.0             ## la jauge de carburant reste affichée ce temps après avoir poussé
 
 # --- Coup reçu ---
 # Un premier coup sonne (pas de vie perdue). Sonné, le coup suivant retire une vie : pour s'en
@@ -203,7 +206,7 @@ const MAX_LIVES := 10                  ## l'objet « vie » ne fait pas monter a
 const NET_VARS := [
 	"position", "velocity", "facing", "lives", "eliminated", "visible",
 	"_attack_time", "_attack_dir", "_attack_heavy", "_heavy_charging", "_charge_time", "_heavy_charge",
-	"stamina", "_exhausted", "_sprinting", "_stamina_show_timer",
+	"move_item", "move_fuel", "_boosting", "_fuel_show_timer",
 	"shield", "shield_broken", "_blocking", "_shield_broken_timer", "_shield_flash_timer",
 	"_invincible_timer", "_lives_show_timer", "_blink_clock", "_dash_timer", "_dash_dir", "_wall_normal_x",
 	"_stun_timer", "_block_hold_time", "weapon_id", "weapon_away", "weapon_counters",
@@ -306,11 +309,10 @@ var _heavy_charging := false            ## true = on garde Y pour charger l'atta
 var _charge_time := 0.0
 var _heavy_charge := 0.0                ## 0 = pas chargée, 1 = charge pleine
 
-var stamina := 0.0
-var _sprinting := false
-var _exhausted := false                 ## jauge vidée : on ne peut plus courir tant qu'elle n'est pas remontée
-var _stamina_regen_timer := 0.0
-var _stamina_show_timer := 0.0
+var move_item := ""                     ## l'objet de déplacement en main ("" = aucun ; voir BOOTS_FUEL)
+var move_fuel := 0.0                    ## bottes : secondes de poussée qui restent
+var _boosting := false                  ## bottes allumées cette frame
+var _fuel_show_timer := 0.0
 
 var shield := 0
 var shield_broken := false              ## cassé : plus de blocage jusqu'à la fin de la partie
@@ -376,7 +378,6 @@ func _ready() -> void:
 	stats = _bare_stats if weapon_away else _armed_stats
 	_air_jumps_left = stats.air_jumps
 	_air_dashes_left = stats.air_dashes
-	stamina = stats.stamina_max
 	shield = stats.shield_max
 	_make_cracks()
 	collision_layer = 0
@@ -405,7 +406,7 @@ func physics_tick(input: InputState, delta: float) -> void:
 		velocity.x = move_toward(velocity.x, 0.0, stats.ground_accel * delta)
 		velocity.y = minf(velocity.y + stats.gravity * delta, stats.max_fall_speed)
 		_blocking = false
-		_sprinting = false
+		_boosting = false
 		_move()
 		queue_redraw()
 		return
@@ -452,7 +453,7 @@ func physics_tick(input: InputState, delta: float) -> void:
 			_air_dashes_left = stats.air_dashes
 	if _ladder != null:
 		_blocking = false
-		_sprinting = false
+		_boosting = false
 		_tick_ladder(input)
 		_tick_item(input, delta)  # une grenade dégoupillée continue de compter sur l'échelle
 		move_and_slide()
@@ -467,7 +468,7 @@ func physics_tick(input: InputState, delta: float) -> void:
 			_grab_vine(vine)
 	if _vine != null:
 		_blocking = false
-		_sprinting = false
+		_boosting = false
 		_tick_vine(input, delta)
 		_tick_item(input, delta)
 		queue_redraw()
@@ -479,7 +480,7 @@ func physics_tick(input: InputState, delta: float) -> void:
 	set_collision_mask_value(PLATFORM_LAYER, _drop_timer <= 0.0)
 
 	_update_block(input, delta)
-	_update_sprint(input, delta)
+	_update_boots(input, delta)
 
 	if input.dash_pressed and not _blocking:
 		_try_start_dash(input, on_floor)
@@ -492,6 +493,8 @@ func physics_tick(input: InputState, delta: float) -> void:
 		velocity = _bolt_dir * _bolt_speed  # Jib : il fonce à travers l'adversaire
 	elif is_heavy_swinging() or is_ultimate_under_way():
 		velocity = Vector2.ZERO  # immobilisé pendant la frappe lourde (et pendant les ultimes)
+	elif _boosting:
+		_tick_boots(input, delta)
 	else:
 		_tick_movement(input, on_floor, delta)
 
@@ -558,27 +561,27 @@ func _tick_timers(delta: float) -> void:
 	_blink_clock += delta
 
 
-## On court tant que LT / Shift est maintenu et qu'il reste de l'endurance.
-## Courir vide la jauge (plus vite si on bloque en même temps) ; elle remonte quand on s'arrête.
-func _update_sprint(input: InputState, delta: float) -> void:
-	if stamina >= STAMINA_RESTART:
-		_exhausted = false
-	var moving := absf(input.stick.x) > 0.2
-	_sprinting = input.sprint_held and not _exhausted and stamina > 0.0 and (moving or _blocking)
-	if _sprinting:
-		stamina -= stats.stamina_sprint_drain * (STAMINA_BLOCK_SPRINT_MULT if _blocking else 1.0) * delta
-		_stamina_regen_timer = STAMINA_REGEN_DELAY
-		if stamina <= 0.0:
-			stamina = 0.0
-			_exhausted = true
-	else:
-		_stamina_regen_timer -= delta
-		if _stamina_regen_timer <= 0.0:
-			stamina = minf(stamina + stats.stamina_regen * delta, stats.stamina_max)
-	if stamina < stats.stamina_max:
-		_stamina_show_timer = STAMINA_SHOW_TIME
-	else:
-		_stamina_show_timer -= delta
+## Bottes fusées : LT / Shift gardé, on fonce vers le stick gauche tant qu'il reste du carburant.
+## Pas en bloquant, ni pendant un dash ; quand le carburant est vide, les bottes disparaissent.
+func _update_boots(input: InputState, delta: float) -> void:
+	_boosting = move_item == "bottes" and input.sprint_held and move_fuel > 0.0 and not _blocking and not is_dashing()
+	if not _boosting:
+		_fuel_show_timer -= delta
+		return
+	_fuel_show_timer = FUEL_SHOW_TIME
+	move_fuel -= delta
+	if move_fuel <= 0.0:
+		move_fuel = 0.0
+		move_item = ""
+	_jump_rising = false
+
+
+func _tick_boots(input: InputState, delta: float) -> void:
+	var dir := input.stick
+	dir = dir.normalized() if dir.length() > 0.3 else Vector2.UP
+	if absf(dir.x) > 0.2:
+		facing = signf(dir.x)
+	velocity = velocity.move_toward(dir * BOOTS_SPEED * _move_mult(), BOOTS_ACCEL * delta)
 
 
 ## On bloque tant que B est maintenu, si le bouclier n'est pas cassé et qu'on n'est pas
@@ -608,8 +611,6 @@ func _tick_movement(input: InputState, on_floor: bool, delta: float) -> void:
 	elif _ladder_fling_timer > 0.0:
 		accel = 0.0  # éjecté de l'échelle : on garde son élan
 	var speed := stats.run_speed * _move_mult()
-	if _sprinting:
-		speed *= stats.sprint_speed_mult
 	if _blocking:
 		speed *= BLOCK_SPEED_MULT
 	elif _heavy_charging and heavy_kind() != WeaponStats.Heavy.BURST:
@@ -655,6 +656,8 @@ func _tick_movement(input: InputState, on_floor: bool, delta: float) -> void:
 ## On ramasse un objet (seulement si on n'en a pas déjà un).
 ## "ammo" : ce qu'il reste dans une arme à 2 mains jetée par un autre (-1 = neuve).
 func take_item(kind: String, ammo := -1) -> bool:
+	if kind in ItemPickup.MOVE_KINDS:
+		return take_move_item(kind)
 	if mecha != null and kind != "missiles":
 		return false  # en mecha, on ne prend que les missiles
 	if item != "" and not (item == "missiles" and kind != "missiles" and mecha == null):
@@ -669,6 +672,17 @@ func take_item(kind: String, ammo := -1) -> bool:
 		item_ammo = 1
 	if ammo >= 0 and kind in TWO_HANDED_ITEMS:
 		item_ammo = ammo
+	_item_flash_timer = ITEM_FLASH_TIME
+	_item_flash_kind = kind
+	return true
+
+
+## Un objet de déplacement (bottes...) : à part de l'objet de RT, un seul à la fois, pas en mecha.
+func take_move_item(kind: String) -> bool:
+	if mecha != null or move_item != "":
+		return false
+	move_item = kind
+	move_fuel = BOOTS_FUEL
 	_item_flash_timer = ITEM_FLASH_TIME
 	_item_flash_kind = kind
 	return true
@@ -890,7 +904,7 @@ func _board(new_mecha: Mecha) -> void:
 		_release_grenade(Vector2.ZERO, 0.0)
 	_dash_timer = 0.0
 	_blocking = false
-	_sprinting = false
+	_boosting = false
 	_knockback_timer = 0.0
 	mecha = new_mecha
 	mecha.board(self)
@@ -1559,8 +1573,8 @@ func _is_attack_startup_or_active() -> bool:
 	return _attack_time >= 0.0 and (_heavy_charging or _attack_time < _attack_startup() + _attack_active())
 
 
-func is_sprinting() -> bool:
-	return _sprinting
+func is_boosting() -> bool:
+	return _boosting
 
 
 func is_blocking() -> bool:
@@ -2119,9 +2133,10 @@ func _draw() -> void:
 	_draw_item(body)
 	_draw_ultimate(body)
 
-	# La jauge d'endurance, sur le côté opposé à l'adversaire
-	if _stamina_show_timer > 0.0:
-		_draw_stamina_gauge()
+	_draw_move_item(body)
+	# La jauge de carburant des bottes, sur le côté opposé à l'adversaire
+	if _fuel_show_timer > 0.0 and move_item == "bottes":
+		_draw_fuel_gauge()
 
 	# Les vies au-dessus de la tête (au-dessus des étoiles et de la croix s'il y en a)
 	if _lives_show_timer > 0.0:
@@ -2306,20 +2321,33 @@ func _draw_ultimate(body: Rect2) -> void:
 		draw_rect(ice, Color(0.85, 0.95, 1.0, 0.9), false, 2.0)
 
 
+## L'objet de déplacement : bottes = deux petits blocs orange aux pieds, avec une flamme quand elles poussent.
+func _draw_move_item(body: Rect2) -> void:
+	if move_item == "bottes":
+		var boot_color := ItemPickup.color_of("bottes")
+		var foot_y := body.size.y / 2.0
+		for side in [-1.0, 1.0]:
+			var boot := Rect2(side * body.size.x * 0.25 - 6.0, foot_y - 7.0, 12.0, 8.0)
+			draw_rect(boot, boot_color)
+			if _boosting:
+				var flicker := 0.7 + 0.3 * sin(_blink_clock * 40.0 + side)
+				var tip := Vector2(boot.get_center().x, foot_y + 18.0 * flicker)
+				draw_colored_polygon(PackedVector2Array([Vector2(boot.position.x + 1.0, foot_y + 1.0),
+					Vector2(boot.end.x - 1.0, foot_y + 1.0), tip]), Color(1.0, 0.8, 0.3, 0.9))
+
+
 ## Barre verticale à côté du perso, du côté où n'est pas l'adversaire (pour ne pas gêner le combat).
-func _draw_stamina_gauge() -> void:
+func _draw_fuel_gauge() -> void:
 	var side := -facing
 	if target != null and not target.eliminated and absf(target.global_position.x - global_position.x) > 1.0:
 		side = -signf(target.global_position.x - global_position.x)
-	var alpha := clampf(_stamina_show_timer / 0.3, 0.0, 1.0)
+	var alpha := clampf(_fuel_show_timer / 0.3, 0.0, 1.0)
 	var height := stats.body_size.y
 	var x := side * (stats.body_size.x / 2.0 + 9.0) - 3.0
 	var frame := Rect2(x, -height / 2.0, 6.0, height)
 	draw_rect(frame, Color(0, 0, 0, 0.5 * alpha))
-	var ratio := stamina / stats.stamina_max
-	var fill_color := Color(0.4, 0.95, 0.5).lerp(Color(1.0, 0.85, 0.3), 1.0 - ratio)
-	if _exhausted:
-		fill_color = Color(0.6, 0.6, 0.65)
+	var ratio := move_fuel / BOOTS_FUEL
+	var fill_color := ItemPickup.color_of("bottes").lerp(Color(1.0, 0.3, 0.2), 1.0 - ratio)
 	var fill_h := height * ratio
 	draw_rect(Rect2(x, height / 2.0 - fill_h, 6.0, fill_h), Color(fill_color, alpha))
 	draw_rect(frame, Color(1, 1, 1, 0.4 * alpha), false, 1.0)

@@ -71,7 +71,7 @@ const WEIGHT_TEMPO := 0.5  ## 1,4 fois plus lourd que la Barre = attaques 1,2 fo
 @export_group("Blocage")
 @export var shield_max: int = 20  ## nombre de coups que le bouclier encaisse avant de casser
 
-@export_group("Course")
+@export_group("Course (plus utilisée : remplacée par les objets de déplacement)")
 @export var sprint_speed_mult: float = 1.5  ## en courant on va 1,5 fois plus vite (et on saute plus loin)
 @export var stamina_max: float = 100.0
 @export var stamina_sprint_drain: float = 30.0  ## endurance perdue par seconde en courant

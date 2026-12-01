@@ -11,10 +11,13 @@ extends Node2D
 ##   missiles : Ville seulement : RT en MECHA tire 4 missiles qui suivent l'ennemi. On peut le ramasser
 ##              à pied et le garder pour son mecha (un autre objet ramassé à pied le remplace).
 ##   balise   : Ville seulement (pas dans KINDS) : RT appelle un mecha, qui tombe du ciel (voir Game.call_mecha)
+## Objets de déplacement (MOVE_KINDS, LT, à part de l'objet de RT ; voir Fighter.take_move_item) :
+##   bottes   : bottes fusées, LT gardé = on fonce vers le stick gauche (Fighter.BOOTS_FUEL)
 ## Dessin très simple (une caisse de couleur avec une lettre) : à remplacer par un graphiste.
 
 const KINDS := ["pistolet", "grenade", "bouclier", "vie", "grappin"]
 const VILLE_KINDS := ["fusil", "lance_roquette"]  ## en plus dans la Ville (l'objet M "missiles" n'apparaît plus, Stain 2026-10-31)
+const MOVE_KINDS := ["bottes"]  ## objets de déplacement : ils tombent à part (voir Game.MOVE_ITEM_SPAWN_TIME)
 const SIZE := 26.0
 const MAX_FALL := 600.0                 ## il tombe du ciel doucement (plus vite s'il est frappé)
 
@@ -52,6 +55,8 @@ static func color_of(item_kind: String) -> Color:
 			return Color(0.55, 0.45, 0.3)
 		"missiles":
 			return Color(0.9, 0.35, 0.55)
+		"bottes":
+			return Color(1.0, 0.55, 0.15)
 	return Color.WHITE
 
 
@@ -105,6 +110,13 @@ func _draw() -> void:
 			color_of(kind) if on else Color(1.0, 0.75, 0.75))
 		draw_polyline(PackedVector2Array([Vector2(0, -h), Vector2(h * 0.7, 0), Vector2(0, h), Vector2(-h * 0.7, 0), Vector2(0, -h)]),
 			Color(1, 1, 1, 0.9), 2.0)
+		return
+	if kind in MOVE_KINDS:
+		# Objet de déplacement : un rond (les autres objets sont des caisses), pour qu'on les reconnaisse.
+		draw_circle(Vector2.ZERO, SIZE * 0.6, Color(color_of(kind), 0.9))
+		draw_arc(Vector2.ZERO, SIZE * 0.6, 0.0, TAU, 24, Color(1, 1, 1, 0.8), 2.0)
+		draw_string(ThemeDB.fallback_font, Vector2(-SIZE / 2.0, 6.0), kind.left(1).to_upper(), HORIZONTAL_ALIGNMENT_CENTER,
+			SIZE, 16, Color(0.08, 0.09, 0.13))
 		return
 	var box := Rect2(-Vector2.ONE * SIZE / 2.0, Vector2.ONE * SIZE)
 	draw_rect(box, Color(color_of(kind), 0.9))

@@ -8,13 +8,13 @@ extends RefCounted
 ##   {"type": "joypad", "id": 2}        -> la manette n°2 connectée
 ##
 ## Manette : stick gauche ou croix pour bouger, A sauter, X attaque légère, Y attaque lourde,
-## B bloquer, gâchette gauche (LT) courir, LB dash, stick droit attaque légère visée,
+## B bloquer, gâchette gauche (LT) objet de déplacement, LB dash, stick droit attaque légère visée,
 ## gâchette droite (RT) utiliser l'objet ramassé, RB lancer son arme.
 ## Les touches clavier sont des touches PHYSIQUES : "W A S D" ici = "Z Q S D" sur un clavier AZERTY.
 
 const KEYBOARD_LAYOUTS := [
 	# Clavier gauche : Z Q S D pour bouger, Espace saut, F attaque légère, R attaque lourde, G dash, C blocage,
-	# Shift gauche pour courir, E objet, A (Q en QWERTY) lancer son arme
+	# Shift gauche = objet de déplacement, E objet, A (Q en QWERTY) lancer son arme
 	{
 		"name": "Clavier (Z Q S D)",
 		"left": [KEY_A], "right": [KEY_D], "up": [KEY_W], "down": [KEY_S],
@@ -23,7 +23,7 @@ const KEYBOARD_LAYOUTS := [
 		"throw": [KEY_Q],
 	},
 	# Clavier droit : flèches pour bouger, L saut, K attaque légère, I attaque lourde, J dash, U blocage,
-	# Shift droit pour courir, O objet, H lancer son arme
+	# Shift droit = objet de déplacement, O objet, H lancer son arme
 	# (ou pavé numérique 0 / 1 / 3 / 2 / 4 / 5 / 6)
 	{
 		"name": "Clavier (flèches)",

@@ -61,6 +61,7 @@ func shot(name: String) -> void:
 func _ready() -> void:
 	shot_dir = OS.get_environment("SHOT_DIR")
 	Ville.variety = false  # la Ville toujours pareille pour les tests (sauf ceux de la variété, plus bas)
+	Game.move_item_spawns = false  # les objets de déplacement ne tombent pas tout seuls (sauf dans leur test)
 	GameSetup.default_character = "res://tests/perso_reference.tres"  # les stats par défaut (voir "base")
 	var p1: Fighter
 	var p2: Fighter
@@ -393,44 +394,62 @@ func _ready() -> void:
 	check(p1.is_on_floor() and shuttle_moved > 50 and absf((p1.position.x - rider_x) - shuttle_moved) < 6,
 		"Plateforme mobile : J1 est transporté (plateforme %.0f px, J1 %.0f px)" % [shuttle_moved, p1.position.x - rider_x])
 
-	# 4k) Course : plus rapide, vide l'endurance (plus vite en bloquant), puis la jauge remonte
+	# 4k) Objets de déplacement : plus de course ; bottes fusées (LT gardé = on fonce vers le stick)
 	await new_game()
 	p1 = game.fighters[0]; p2 = game.fighters[1]
 	p2.input_source = Scripted.new(func(s, f): pass)
 	p1.position.x = 100
 	p1.input_source = Scripted.new(func(s, f):
-		s.stick.x = 1.0 if f >= 20 and f < 80 else 0.0
-		s.sprint_held = f >= 20 and f < 80)
-	await step(50)
-	check(p1.is_sprinting() and p1.velocity.x > base.run_speed * 1.3, "Course : J1 va plus vite (vx = %.0f)" % p1.velocity.x)
-	await shot("11_course")
-	var stamina_sprint := base.stamina_max - p1.stamina
-	await step(30)
-	check(p1.stamina < base.stamina_max - 20, "Course : l'endurance baisse (%.0f)" % p1.stamina)
-	var low := p1.stamina
-	await step(90)
-	check(p1.stamina > low + 10, "Course : l'endurance remonte quand on s'arrête (%.0f)" % p1.stamina)
-
-	await new_game()
-	p1 = game.fighters[0]; p2 = game.fighters[1]
-	p2.input_source = Scripted.new(func(s, f): pass)
-	p1.input_source = Scripted.new(func(s, f):
-		s.block_held = f >= 20 and f < 50
-		s.sprint_held = f >= 20 and f < 50)
-	await step(50)
-	var stamina_block := base.stamina_max - p1.stamina
-	check(stamina_block > stamina_sprint * 1.5, "Course + blocage : l'endurance baisse plus vite (%.0f contre %.0f)" % [stamina_block, stamina_sprint])
-
-	await new_game()
-	p1 = game.fighters[0]; p2 = game.fighters[1]
-	p2.input_source = Scripted.new(func(s, f): pass)
-	p1.position.x = 100
-	p1.input_source = Scripted.new(func(s, f):
-		s.stick.x = 1.0 if f < 400 else 0.0
+		s.stick.x = 1.0
 		s.sprint_held = true)
-	p1.stamina = 5.0
-	await step(30)
-	check(not p1.is_sprinting() and absf(p1.velocity.x) <= base.run_speed + 1, "Endurance vide : J1 ne court plus (vx = %.0f)" % p1.velocity.x)
+	await step(40)
+	check(p1.move_item == "" and not p1.is_boosting() and absf(p1.velocity.x) <= base.run_speed + 1,
+		"Sans objet de déplacement, LT ne fait rien (vx = %.0f)" % p1.velocity.x)
+	p1.input_source = Scripted.new(func(s, f): pass)
+	p1.position.x = 150
+	game.spawn_pickup("bottes", Vector2(150, 200))
+	game.spawn_pickup("pistolet", Vector2(150, 100))
+	await step(60)
+	check(p1.move_item == "bottes" and p1.item == "pistolet" and game.pickups.is_empty(),
+		"Bottes : ramassées à part de l'objet de RT (on peut avoir les deux)")
+	game.spawn_pickup("bottes", Vector2(150, 200))
+	await step(40)
+	check(game.pickups.size() == 1, "Bottes : déjà un objet de déplacement, le deuxième reste par terre")
+	game._remove_pickup(game.pickups[0])
+	var ground_y := p1.position.y
+	p1.input_source = Scripted.new(func(s, f): s.sprint_held = f < 30)
+	await step(25)
+	check(p1.is_boosting() and p1.position.y < ground_y - 150 and p1.move_fuel < Fighter.BOOTS_FUEL,
+		"Bottes : stick lâché, on monte (%.0f px)" % (ground_y - p1.position.y))
+	await shot("11_bottes_fusees")
+	await step(120)
+	p1.position = Vector2(300, 300); p1.velocity = Vector2.ZERO
+	p1.input_source = Scripted.new(func(s, f):
+		s.stick = Vector2(1, -0.2)
+		s.sprint_held = true)
+	await step(25)
+	check(p1.velocity.x > base.run_speed * 1.4, "Bottes : on fonce là où pousse le stick (vx = %.0f)" % p1.velocity.x)
+	p1.move_fuel = 0.05
+	await step(10)
+	check(p1.move_item == "" and not p1.is_boosting(), "Bottes : carburant vide, elles disparaissent")
+	p1.input_source = Scripted.new(func(s, f): pass)
+	p1.take_move_item("bottes")
+	p1.input_source = Scripted.new(func(s, f):
+		s.block_held = true
+		s.sprint_held = true)
+	await step(10)
+	check(not p1.is_boosting(), "Bottes : pas en bloquant")
+	p1.input_source = Scripted.new(func(s, f): pass)
+	# Elles tombent toutes seules (une à la fois)
+	Game.move_item_spawns = true
+	for pickup in game.pickups.duplicate():
+		game._remove_pickup(pickup)
+	for i in 3:
+		game._move_item_spawn_timer = 0.0
+		await step(1)
+	check(game.pickups.filter(func(p): return p.kind in ItemPickup.MOVE_KINDS).size() == game.MAX_MOVE_PICKUPS,
+		"Objets de déplacement : ils tombent tout seuls, un seul par terre à la fois")
+	Game.move_item_spawns = false
 
 	# 5) Dash = intouchable
 	await new_game()
@@ -528,7 +547,7 @@ func _ready() -> void:
 
 	# 9b) Manette : la course est sur LT, le dash sur LB
 	InputBindings.register_player(3, [{"type": "joypad", "id": 7}])
-	var sprint_on_lt := false
+	var sprint_on_lt := false  # (LT = objet de déplacement)
 	for event in InputMap.action_get_events("p4_sprint"):
 		if event is InputEventJoypadMotion and event.axis == JOY_AXIS_TRIGGER_LEFT:
 			sprint_on_lt = true
@@ -536,7 +555,7 @@ func _ready() -> void:
 	for event in InputMap.action_get_events("p4_dash"):
 		if event is InputEventJoypadButton and event.button_index == JOY_BUTTON_LEFT_SHOULDER:
 			dash_on_lb = true
-	check(sprint_on_lt and dash_on_lb, "Manette : course sur LT, dash sur LB")
+	check(sprint_on_lt and dash_on_lb, "Manette : objet de déplacement sur LT, dash sur LB")
 	InputBindings.fix_web_triggers(true)
 	check(InputBindings._web_triggers_fixed, "Navigateur : correctif des gâchettes LT / RT chargé")
 
