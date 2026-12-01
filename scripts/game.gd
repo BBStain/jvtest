@@ -114,6 +114,10 @@ const SHAKE_STRENGTH := 12.0               ## pixels à l'écran au début, puis
 # --- Objets qui tombent sur la map (voir item_pickup.gd) ---
 const ITEM_SPAWN_TIME := 10.0              ## un objet tombe toutes les 10 s...
 const MAX_PICKUPS := 2                     ## ... s'il n'y en a pas déjà 2 par terre
+## Objets de déplacement (bottes...) : ils tombent à part, aux mêmes endroits que les objets.
+const MOVE_ITEM_FIRST_SPAWN := 6.0         ## le premier tombe vite (ils remplacent la course)...
+const MOVE_ITEM_SPAWN_TIME := 12.0         ## ... puis un toutes les 12 s...
+const MAX_MOVE_PICKUPS := 1                ## ... s'il n'y en a pas déjà un par terre
 const BULLET_SPEED := 1700.0
 const BULLET_KNOCKBACK := 450.0
 const DEFLECT_PERFECT := 0.04              ## balle frappée dans les 0,04 s où le coup sort : renvoyée droit sur le tireur
@@ -194,6 +198,8 @@ var mechas: Array[Mecha] = []              ## Ville : les mechas appelés (pilot
 var _beacon_timer := BEACON_FIRST_TIME
 var rng := RandomNumberGenerator.new()     ## où et quel objet tombe (seul l'hôte tire au sort)
 var _item_spawn_timer := ITEM_SPAWN_TIME
+var _move_item_spawn_timer := MOVE_ITEM_FIRST_SPAWN
+static var move_item_spawns := true        ## false dans les tests : rien ne tombe tout seul (ils en posent eux-mêmes)
 var _weapon_spawn_timer := WEAPON_SPAWN_TIME
 var _bow_count := 0                     ## pour donner un numéro à chaque arc (voir _new_bow_id)
 @onready var _end_screen: Control = $UI/EndScreen
@@ -2733,10 +2739,19 @@ func _tick_pickups(delta: float) -> void:
 	_item_spawn_timer -= delta
 	if _item_spawn_timer <= 0.0:
 		_item_spawn_timer = map.item_spawn_time if map.item_spawn_time > 0.0 else ITEM_SPAWN_TIME
-		if pickups.size() < (map.max_pickups if map.max_pickups > 0 else MAX_PICKUPS):
+		var items_down := pickups.filter(func(p: ItemPickup) -> bool: return not p.kind in ItemPickup.MOVE_KINDS).size()
+		if items_down < (map.max_pickups if map.max_pickups > 0 else MAX_PICKUPS):
 			var points := map.item_spawn_points()
 			var kinds: Array = ItemPickup.KINDS + ItemPickup.VILLE_KINDS if map.has_mechas else ItemPickup.KINDS
 			spawn_pickup(kinds[rng.randi() % kinds.size()], points[rng.randi() % points.size()])
+	if move_item_spawns:
+		_move_item_spawn_timer -= delta
+	if _move_item_spawn_timer <= 0.0:
+		_move_item_spawn_timer = MOVE_ITEM_SPAWN_TIME
+		var moves_down := pickups.filter(func(p: ItemPickup) -> bool: return p.kind in ItemPickup.MOVE_KINDS).size()
+		if moves_down < MAX_MOVE_PICKUPS:
+			var spots := map.item_spawn_points()
+			spawn_pickup(ItemPickup.MOVE_KINDS[rng.randi() % ItemPickup.MOVE_KINDS.size()], spots[rng.randi() % spots.size()])
 	if map.has_mechas:
 		_tick_beacons(delta)
 	for pickup: ItemPickup in pickups.duplicate():
